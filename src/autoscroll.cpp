@@ -131,7 +131,8 @@ bool autoScrollActive(const App& app) { return app.autoScroll.active; }
 bool autoScrollBegin(App& app, HWND hwnd, POINT pt, double ms) {
     auto& a = app.autoScroll;
     // Not in the middle of a selection or text drag, on the page or in the editor
-    if (a.active || app.selecting || app.editorSelecting || app.editorTextDrag.armed || app.touch.active)
+    if (!app.middleClickScroll || a.active || app.selecting || app.editorSelecting ||
+        app.editorTextDrag.armed || app.touch.active)
         return false;
     PanelList list = PanelList::None;
     const TouchTarget target = touchTargetAt(app, pt, list);
@@ -140,6 +141,10 @@ bool autoScrollBegin(App& app, HWND hwnd, POINT pt, double ms) {
     float maxX = 0, maxY = 0;
     touchScrollRange(app, target, list, maxX, maxY);
     if (maxX <= 0 && maxY <= 0) return false;  // nothing to scroll
+    touchStopFling(app, hwnd);
+    // Drop link and tab hover while the pointer is steering.
+    handleMouseMove(app, hwnd, MAKELPARAM(-1, -1));
+    app.mouseX = app.mouseY = -1;
     a = App::AutoScroll{};
     a.active = a.held = true;
     a.target = target;

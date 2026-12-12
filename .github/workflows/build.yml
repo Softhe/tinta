@@ -54,14 +54,20 @@ jobs:
             - Portable: download `tinta.exe` below and run it (SmartScreen may ask: "More info", then "Run anyway")
             - Optionally run `tinta.exe /register` to register Markdown, Mermaid and PlantUML files
 
-            A release of the [Softhe/tinta](https://github.com/Softhe/tinta) fork: the original project's 4.1.1 with the fork's middle-click autoscroll. The Microsoft Store and winget versions are the original project's and do not include the fork's changes. For autoscroll, see the fork's [v4.0.3](https://github.com/Softhe/tinta/releases/tag/v4.0.3), [v4.0.4](https://github.com/Softhe/tinta/releases/tag/v4.0.4) and [v4.0.5](https://github.com/Softhe/tinta/releases/tag/v4.0.5) notes.
+            This Softhe fork includes Tinta 4.2.0 and keeps refresh-paced middle-click autoscroll, with faster travel on long documents and support for side panel lists and Help. The portable download below includes these changes.
+
+            ### Added
+            - Open a document in its own read-only window with `tinta --read-only notes.md`. You can still search, copy and print. Suggested by @milnak (#346)
+            - Turn off **Exit with Esc** in Settings → General to keep reading after an extra Esc. Esc still dismisses panels. Suggested by @sungnix (#348)
+            - Press Ctrl+Shift+F and select **File names only** to find open tabs and Markdown files in the current folder by name. Suggested by @ldfheros (#349)
+            - Turn off **Strict line breaks** in Settings → Appearance to keep single newlines visible in reading view, print, HTML and Word. Suggested by @willtse (#351)
 
             ### Changed
-            - Takes in the original project's [4.0.3](https://github.com/oipoistar/tinta/releases/tag/v4.0.3), [4.1.0](https://github.com/oipoistar/tinta/releases/tag/v4.1.0) and [4.1.1](https://github.com/oipoistar/tinta/releases/tag/v4.1.1), which the fork's earlier releases did not have: a link that opens a program, a script or another app asks first; sections fold; citations, papers and CSS themes; the ten built-in themes redesigned; Ctrl+Shift+T reopens closed tabs; Markdown files can open in Live or Source; and many fixes, among them crashes and lost text in Replace, review notes and the print preview. See those notes for the full lists
-            - Middle-click autoscroll is unchanged and works with all of it
+            - The start page and text-only documents appear sooner because Tinta can draw them while the graphics driver starts up. (#345)
 
-            ### Security
-            - A front matter's `bibliography:` or `csl:` on another computer's share is read only for a document from that same server, as images and links are; in the original's 4.1.0 and 4.1.1 any document could make Tinta read one, signing in to the share with your Windows credentials
+            ### Fixed
+            - Numbered lists keep their displayed numbers when you paste them as plain text, even if every item starts with `1.` in the Markdown. Reported by @a86022 (#350)
+            - HTML character references such as `&emsp;` and `&#8195;` now display correctly in Markdown and HTML. They stay as typed in code. Reported and fixed by @tferi99 (#352, #354)
 
             ### What's included
             - Export as HTML, DOCX, or PDF, plus optional Pandoc formats

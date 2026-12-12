@@ -331,3 +331,33 @@ nothing open closes the window, so the driver no longer presses one.
   light theme, Source/preview, Live, Contents, file browser, Help, a tab's
   middle-click close and a sheet's pan. The harness covers each target's
   logic, but not through the window procedure.
+
+## Tinta 4.2.0 port validation
+
+The Windows x64 Release build uses upstream Tinta v4.2.0 at `3dca41e` and
+the Softhe fork's refresh-paced middle-click autoscroll. The upstream
+`middleClickScroll` setting controls the fork's implementation.
+
+- The native auto-scroll tests passed with the mixed Markdown fixture at
+  1050 and 650 DIP, at 100% and 150% scaling, in Paper and Midnight.
+  Inspected the rendered marks at both widths in both themes. They showed
+  two arrows on the normal page, four on the narrow page with horizontal
+  overflow, and an accent arrow for the direction of motion.
+- Exercised reading, Source, Live, the split preview, Contents and Help in
+  the native tests. The checks cover vertical and horizontal movement,
+  held and latched scrolling, Esc, the speed curve and the frame message
+  lifecycle.
+- Ran the portable app in real read-only windows with posted middle-button
+  and Escape messages. The enabled setting captured the mouse on a middle
+  click and released it on Escape while the window stayed open. The
+  disabled setting left capture alone. The fixture copies were unchanged.
+- Exported the mixed fixture to HTML and DOCX and checked the document
+  structure. The native print harness rendered 15 pages. Inspected the
+  opening and closing pages for headings, lists, emphasis, links, quotes,
+  code and the wide table.
+- Release CTest passed 96 of 97 tests. The English font-family label
+  assertion in `inline_code_theme` also failed in a separate build of
+  upstream v4.2.0 on this machine.
+- Actual frame cadence on high-refresh monitors and physical mouse
+  interaction were outside this run. Rendered frames and exports are
+  under the ignored `build/` directory.

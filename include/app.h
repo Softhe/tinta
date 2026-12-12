@@ -32,6 +32,8 @@
 
 using namespace qmd;
 
+struct EditorRowMetrics;
+
 // Timing helpers
 using Clock = std::chrono::high_resolution_clock;
 inline int64_t usElapsed(Clock::time_point start) {
@@ -313,6 +315,12 @@ D2DTheme themeAsBase(int index);
 // still there, else wherever it moved; -1 when no theme has the name. With
 // no name, `index` as it is
 int themeIndexNamed(const std::string& name, int index);
+// Whether a saved choice (a name, and the index it had) is certainly one of
+// the built-in themes, which startup asks before the user's themes are
+// loaded: an index past the built-in ones is a theme of the user's, and
+// that one may carry a built-in theme's name ("Midnight.css" in the themes
+// folder), so only loading the themes can tell which was meant
+bool themeChoiceIsBuiltin(const std::string& name, int index);
 std::string themeNameAt(int index);  // UTF-8; empty out of range
 
 // The face headings render with: headingfont= when the theme sets one,
@@ -406,6 +414,7 @@ struct Settings {
     // files join the current document's matches
     bool folderSearchEnabled = true;
     bool tabSearchEnabled = true;
+    bool searchNamesOnly = false;  // results panel only (#349)
     // B opens the folder browser with the path box focused (#81)
     bool browserFocusPath = false;
     // Plain file launches join the existing window as a new tab (Win11
@@ -438,6 +447,12 @@ struct Settings {
     // Separator line under level 1 and 2 headings (#154): off renders
     // the heading text alone
     bool headingRules = true;
+    // Long lines in code blocks wrap at the block's edge (#324): off, the
+    // block grows as wide as its longest line and the page scrolls sideways
+    bool wrapCode = true;
+    bool strictLineBreaks = true;  // join soft breaks in prose (#351)
+    bool escapeToExit = true;      // only the final Escape in reading view (#348)
+    bool middleClickScroll = true;  // a middle click scrolls the view towards the pointer (#331)
     // Folding sections in the reading view (#316): the arrows beside
     // headings, and whether documents open with every section folded
     bool foldSections = true;
@@ -494,10 +509,17 @@ struct Settings {
     // A face a document's Chinese, Japanese and Korean letters fall back
     // to before Tinta's own (#314); "": Microsoft YaHei UI and the others
     std::string cjkFont;
+    // An installed face for the interface's own text: tabs, menus, panels,
+    // Settings and the start page (#343); "": Segoe UI
+    std::string uiFont;
 };
 
 // Application state
 struct App {
+    struct SkipDefaultTheme {};
+    App() = default;
+    explicit App(SkipDefaultTheme) : theme{} {}
+
     // Win32
     HWND hwnd = nullptr;
     int width = 1024;
@@ -546,8 +568,30 @@ struct App {
     ID2D1SolidColorBrush* brush = nullptr;
     ID2D1DeviceContext* deviceContext = nullptr;  // For color emoji rendering
 
-    // WIC (Windows Imaging Component) for image loading
+    // WIC (Windows Imaging Component) for image loading (initialized lazily)
+    bool comInitialized = false;
     IWICImagingFactory* wicFactory = nullptr;
+    // Cached system font collection (avoids repeated GetSystemFontCollection calls)
+    IDWriteFontCollection* systemFontCollection = nullptr;
+    // When true during startup, initD2D initializes only DirectWrite and defers
+    // D2D1CreateFactory (and delay-loaded d2d1.dll) until ensureD2D() is needed.
+    bool deferD2DInit = false;
+    // DirectWrite-to-GDI DIB Frame-1 renderer state (active from first paint
+    // until GPU handoff or first D2D-only feature; released on shutdown).
+    bool gdiFrame1Active = false;
+    std::shared_ptr<void> gdiFrame1State;
+    // When true during startup, updateOverlayFormats builds only folderBrowserFormat
+    // eagerly and defers the remaining overlay/editor formats to ensureSecondaryFormats().
+    bool deferSecondaryFormats = false;
+    // Cached start-page text formats (released in releaseOverlayFormats)
+    struct StartPageFormatEntry {
+        float sizeDip = 0.0f;
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+        bool wrap = false;
+        bool ellipsis = false;
+        IDWriteTextFormat* format = nullptr;
+    };
+    std::vector<StartPageFormatEntry> startPageFormats;
 
     // Image cache
     struct ImageEntry {
@@ -1043,6 +1087,10 @@ struct App {
     int readingWidthPct = 100;  // mirrors Settings (#82); 100 = full width
     int zenWidthPct = 60;
     bool headingRules = true;   // mirrors Settings (#154)
+    bool wrapCode = true;
+    bool strictLineBreaks = true;  // join soft breaks in prose (#351)
+    bool escapeToExit = true;
+    bool middleClickScroll = true;  // mirrors Settings (#331)
     // Folding sections (#316), mirroring Settings: the arrows beside
     // headings, and documents opening with every section folded
     bool foldSections = true;
@@ -1090,7 +1138,9 @@ struct App {
     bool themeEditorHeadingsOpen = false;
     float themeEditorColorScroll = 0.0f;
     D2D1_RECT_F themeEditorColorListRect{};
-    std::vector<std::wstring> systemFontFamilies;  // enumerated on first open
+    std::vector<std::wstring> systemFontFamilies;  // enumerated on first open; the name a theme keeps
+    std::vector<std::wstring> systemFontLabels;    // each family's name in the interface's language (#332)
+    int systemFontLanguage = -1;                   // the language the labels were read in
     std::vector<std::pair<D2D1_RECT_F, int>> themeEditorHits;
     D2D1_RECT_F themeEditorFontListRect{};  // for wheel routing (set in render)
 
@@ -1250,7 +1300,7 @@ struct App {
         int page = 0;
         float yStart = 0, yEnd = 0;  // document Y
         float x = 0, y = 0;          // where yStart lands on the page
-        D2D1_RECT_F clip{};          // the column's box on the page; empty draws unclipped
+        D2D1_RECT_F clip{};          // the stretch's box on the page; empty draws unclipped
     };
     std::vector<PrintFrame> printPreviewFrames;
     // Set while print lays a paper out: its front matter lays out as a
@@ -1515,6 +1565,7 @@ struct App {
     // thread while the panel is up (#246)
     bool folderSearchEnabled = true;
     bool tabSearchEnabled = true;
+    bool searchNamesOnly = false;  // results panel only (#349)
     bool folderSearchPending = false;  // waiting on the debounce or the scan
     // B opens the folder browser with the path box focused (#81)
     bool browserFocusPath = false;
@@ -1608,6 +1659,10 @@ struct App {
         size_t docStart = 0;
         size_t docLength = 0;
         bool selectable = false;
+        // #340: the layout is a twin that DirectWrite has not shaped since
+        // (render.h, restTextLayouts); or one that cannot have a twin
+        bool rested = false;
+        bool pinned = false;
     };
     struct LayoutRect {
         D2D1_RECT_F rect{};
@@ -1682,6 +1737,13 @@ struct App {
     float layoutIndent = 0.0f;
     float layoutMaxWidth = 0.0f;
     size_t layoutTimeUs = 0;      // total layout time for the current cycle
+    // #340: how many shaped text layouts a document keeps before the ones
+    // far from the window are rested, and how many runs there were when
+    // layout last looked. About 19 KB a layout in the body face: 80 MB
+    size_t textLayoutBudget = 4096;
+    size_t textRunsAtLastRest = 0;
+    // Active intra-block continuation state for huge code blocks / tables
+    std::shared_ptr<void> pendingLayoutBlock;
 
     // Plain-text .md reference existence per resolved path (#127); cleared
     // with the layout so reload and file changes re-check the disk
@@ -1767,6 +1829,15 @@ struct App {
     };
     SearchField searchFields[2];
     int searchSelectingField = -1;
+    // The word the bar was closed with and the match it was on, for F3
+    // with the bar closed (#335)
+    struct SearchMemory {
+        std::wstring query;
+        bool hasPos = false;
+        size_t pos = 0;     // the match's start in the text searched
+        bool edit = false;  // found in the editor's text, not the page's
+        std::string file;
+    } searchLast;
 
     // File watching (auto-reload)
     FILETIME lastFileWriteTime = {};
@@ -1838,6 +1909,8 @@ struct App {
     std::map<std::wstring, std::wstring> mathLabels;
     // settings.ini's face for a document's CJK letters, read at start (#314)
     std::wstring cjkFont;
+    // settings.ini's face for the interface, read at start (#343)
+    std::wstring uiFont;
     // Async render queue (created lazily by plantumlEnsureQueue) and the
     // per-process work root under %TEMP%; unique_ptr keeps App.h the only
     // owner and joins the worker before exit via WM_DESTROY
@@ -1905,6 +1978,7 @@ struct App {
     // The view a Markdown file opens in (#322), an OpenMode; held, a file
     // opens in the reading view whatever it says
     int openMode = 0;
+    bool readOnly = false;  // --read-only applies to the whole window, never saved (#346)
     bool openModeHeld = false;
 
     // Soft-wrap metrics: cumulative visual rows before each logical line
@@ -1913,6 +1987,8 @@ struct App {
     std::vector<size_t> editorRowStarts;
     size_t editorTotalRows = 0;
     float editorRowMetricsWidth = -1.0f;  // wrap width the metrics were built for
+    // Source wrapping retains row counts for unchanged lines across edits.
+    std::shared_ptr<EditorRowMetrics> editorRowMetrics;
 
     // Editor cursor & selection
     size_t editorCursorPos = 0;
@@ -2026,6 +2102,8 @@ struct App {
         layoutTextRuns.clear();
         layoutRects.clear();
         blockSpans.clear();
+        pendingLayoutBlock.reset();
+        textRunsAtLastRest = 0;
         ++layoutSerial;
         frontmatterOverflow.clear();
         layoutLines.clear();
@@ -2076,6 +2154,10 @@ struct App {
             if (fmt.code) { fmt.code->Release(); fmt.code = nullptr; }
         }
         themePreviewFormats.clear();
+        for (auto& entry : startPageFormats) {
+            if (entry.format) { entry.format->Release(); entry.format = nullptr; }
+        }
+        startPageFormats.clear();
     }
 
     void releaseImageCache() {
@@ -2103,9 +2185,12 @@ struct App {
             linkPeekBitmap = nullptr;
         }
         clearLayoutCache();
+        gdiFrame1State.reset();
+        gdiFrame1Active = false;
         releaseOverlayFormats();
         releaseImageCache();
         if (wicFactory) { wicFactory->Release(); wicFactory = nullptr; }
+        if (systemFontCollection) { systemFontCollection->Release(); systemFontCollection = nullptr; }
         if (brush) { brush->Release(); brush = nullptr; }
         if (dashedStrokeStyle) { dashedStrokeStyle->Release(); dashedStrokeStyle = nullptr; }
         if (deviceContext) { deviceContext->Release(); deviceContext = nullptr; }

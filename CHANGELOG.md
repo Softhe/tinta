@@ -1,6 +1,82 @@
 # Changelog
 
-## [v4.1.2] - 2026-11-15
+## [v4.2.0] - 2026-12-12
+
+Read without accidental edits, find files by name and keep list numbers when you copy.
+
+### Added
+- Open a file with `tinta --read-only notes.md` in its own reading window. You can search, copy and print without changing the document, even if files normally open in the editor. Requested by @milnak (#346)
+- Turn off **Exit with Esc** in Settings → General to keep reading after an extra Esc. Esc still dismisses panels, and Q still quits. Requested by @sungnix (#348)
+- Choose **File names only** in the Ctrl+Shift+F panel to filter open tabs and nearby Markdown files without searching their contents. Requested by @ldfheros (#349)
+- Turn off **Strict line breaks** in Settings → Appearance to keep single newlines in the reading view and in HTML and Word exports. Requested by @willtse (#351)
+
+### Fixed
+- Copying a numbered list as plain text keeps the numbers shown on the page, even when every item was written with the same number. Reported by @a86022 (#350)
+- An HTML character reference is the character it stands for. Only `&lt;` `&gt;` `&amp;` `&quot;` and `&nbsp;` were read: `&emsp;`, `&copy;`, `&mdash;`, `&rarr;` and every number (`&#8195;`, `&#x2003;`) stood in the page as written. All of HTML's names are now read, in Markdown text and in raw HTML alike, so a table of contents can be indented with `&emsp;`. A name HTML does not have, inline code and a fenced block stay as written, and a `~`, `=` or `^` written as a number marks nothing. Reported and fixed by @tferi99 (#352, #354)
+
+### Changed
+- The Softhe fork keeps its refresh-paced middle-click autoscroll, including acceleration across long documents and scrolling in side panel lists and Help. The upstream `middleClickScroll=0` setting also works with the fork's autoscroll.
+- The start page and a document that is only text are on screen 8 to 16 ms sooner: the start page in 52 ms where it took 68, the README in 54 where it took 66. Their first frame is drawn without Direct2D, by DirectWrite into a bitmap that is copied to the window, and Direct2D takes over once the graphics driver is ready or at the first key or click. A document with a picture, a diagram or an emoji starts on Direct2D as before and opens as it did, a picture's about 3 ms later. (#345)
+
+## [v4.1.4] - 2026-12-02
+
+Tinta is now even faster.
+
+### Added
+- `uiFont=` in `settings.ini` names an installed face for the interface's own text: tabs, menus, the contents and folder panels, Settings and the start page, which are in Segoe UI otherwise. With a document font of your own in a theme, the window can be set in the same face, and a face that has Chinese, Japanese or Korean draws the interface's too. It is read at start, and a face that is not installed is passed over. Suggested by @Maybe12333 (#343)
+
+### Changed
+- Tinta is now even faster. From the start of the process to the first frame drawn, median of 11 launches on one machine:
+
+  | Document | v4.1.3 | v4.1.4 | Faster |
+  | --- | ---: | ---: | ---: |
+  | Start page | 92 ms | 62 ms | 1.5x |
+  | Small Markdown file | 96 ms | 59 ms | 1.6x |
+  | Tinta's README | 94 ms | 62 ms | 1.5x |
+  | 10,000 paragraphs | 253 ms | 104 ms | 2.4x |
+  | A table of 4,000 rows | 545 ms | 175 ms | 3.1x |
+  | A code block of 10,000 lines | 447 ms | 65 ms | 6.9x |
+
+  Seven system libraries load before the window is up where fourteen did; the others, COM and the image decoder wait until after the first frame or until they are needed. The parser notes what a document holds, so the passes over things it does not have are skipped. A long table or code block is laid out from the part the window shows, and the rest after the first frame. The Release build is compiled with whole-program optimisation, and its rarely run modules for size. Special thanks to Gemini Neon for the amazing optimization work. (#344)
+- A long document takes far less memory. The reading view kept every run of text shaped for as long as the document was open, about 19 KB a run: a file of 12,000 short sections held 2 GB. Past some 4,000 runs, the ones far from the window now let that go and take it up again when they are scrolled to or printed: the same file holds 265 MB, and one a tenth its size 90 MB where it held 230. Short documents are as they were, and so is the first frame. Reported by @ZhiShan-zh (#340)
+- The + button at the end of the tab strip opens the start page in a new tab, as Ctrl+T does, instead of an empty note in the editor. A recent file can be picked from a new tab, and New document (N) on the start page still starts an untitled note; Ctrl+N starts one too. By @suhailmahmood (#336, #339)
+
+### Fixed
+- The HTML export colours code as the page does. A code block was written as plain text under every theme, built-in or your own, though a CSS theme's sheet with its `.token` rules was in the page. Each token is now in a span of its class (`token keyword`, `string`, `comment`, `number`, `function`, `class-name`, `control`) and the page carries the colours Tinta draws them in. A block's text is unchanged. Reported by @fuba82 (#341)
+
+## [v4.1.3] - 2026-11-21
+
+### Added
+- Middle-click autoscroll: a click of the mouse wheel on the page or on the editor's text leaves a mark, and the view scrolls towards the pointer, faster the further the pointer is from the mark and not at all while it rests on it. A page wider than its window goes sideways the same way. Any click, any key or the wheel ends it; with the wheel kept down and dragged, it ends where the button is let go. It works in the reading view, on the page beside the editor, in Live and on the source's text; a tab still closes with a middle click and a sheet still pans. `middleClickScroll=0` in `settings.ini` turns it off. Suggested by @fengctm (#331)
+- F3 and Shift+F3 go to the next and the previous search match, from the find bar or from the text beside it. With the bar closed, F3 opens it again on the word searched last, at the match after the one it was closed on. A command bound to F3 in a Custom shortcut profile keeps the key. Requested by @stmuecke (#335)
+- Ctrl+PgDn and Ctrl+PgUp go to the next and the previous tab, as Ctrl+Tab and Ctrl+Shift+Tab do, from the reading view and from the editor. Requested by @stmuecke (#334)
+
+### Changed
+- The theme editor's font list names each family in the interface's language where the font has such a name, as Windows' own font lists do: 微软雅黑 for Microsoft YaHei in a Chinese interface, and likewise in Japanese and Korean. The list is sorted as that language sorts. A theme still keeps the family's English name, and one written by hand may use either. Reported by @evitca (#332)
+- Tinta starts faster: the first frame of a small file is drawn in 54 ms where it took 64, and a file with a 10,000-line code block in 224 ms where it took 455. The software renderer is set up beside the window, four system libraries load when they are first needed, and equal pieces of a code block share one layout. (#329)
+
+### Fixed
+- In Source, Ctrl+Backspace deleted nothing and typed an invisible character into the text and, with the next save, into the file: the count of characters went up with every press. Ctrl+Backspace and Ctrl+Delete now delete the word before and after the caret, at every caret, and no further than the caret's line. A note on the page had the same fault. Files the key was used in before may still hold those characters. Reported by @Fallgrim (#330)
+
+## [v4.1.2] - 2026-11-19
+
+### Added
+- Tables written in HTML are drawn as tables: `<table>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<th>`, `<td>` and `<caption>`, with `rowspan` and `colspan`, rows left without a `</tr>` and `<br>` in a cell. Their tags were dropped, so the cells' text ran together and lay over the paragraph after it. The HTML export keeps the joined cells and Word gets them as merged cells. A cell holds inline content, as a pipe table's does, and such a table is not edited in place. Reported by @suhail-enosis (#325)
+- Long lines in code blocks wrap at the block's edge, at a space or inside a word that has none, and keep their colours over the rows. Selecting, copying and searching see one line. A block grew as wide as its longest line and the page scrolled sideways with it. Print and PDF wrap too, where a block with a long line was shrunk whole to fit the paper, and the HTML export's `pre` wraps. Settings > Appearance > Wrap long lines in code blocks turns it off; `settings.ini` keeps it as `wrapCode=`. Reported by @TiegenFang (#324)
+- Settings > General > Reopen tabs from last time. Off, a file opened from Explorer opens alone and a launch with no file shows the start page; pinned tabs still come back, and files opened afterwards join the window as tabs as before. `settings.ini` keeps it as `reopenTabs=`, and on is how it was. Requested by @aweib888 (#323)
+
+### Changed
+- Typing in Source with word wrap on is about twenty times faster in a long document: 30,000 wrapped lines took 142 ms a key and take 6. Only the lines a key changes are measured again. (#328)
+- A document with many centred or right-aligned table cells is laid out faster, 10,000 small tables in 0.8 s where they took 2.3 s. (#328)
+
+### Fixed
+- A flowchart subgraph is laid out along its own `direction`: in a `flowchart LR` the steps of a group with `direction TB` ran left to right. As in Mermaid, a subgraph with a node linked to the outside takes its parent's direction. The boxes of neighbouring groups no longer run into each other. Reported by @JiangHe12 (#326)
+- In `bash`, `sh`, `zsh` and `python` code blocks `//` and `/*` do not start a comment: a URL, a path, a glob or a floor division coloured the rest of its line as one, and `ls /opt/*` the lines after it. By @sudowardo (#327)
+- A code block over a page break printed the row at the break twice, at the foot of its page and again over the top margin of the next. Print, the PDF export and the preview all showed it.
+- A printed page is clipped to its text: a code block's card, a table's bands, a quote's bar and a diagram cut by a page break ran on through the margins to the paper's edge. A break no longer leaves a box's top edge or a table band alone on a page.
+- In an HTML block, runs of spaces and line breaks read as one space, so a `<div>` or `<p>` written over several lines is one paragraph, and `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;`, `&nbsp;` and numbered references are the characters they name.
+
+## [v4.1.2 (Softhe fork)] - 2026-11-15
 
 ### Changed
 - The fork takes in the original project's 4.0.3, 4.1.0 and 4.1.1, listed below: links that open a program or another app ask first, folding sections, citations, CSS themes, Ctrl+Shift+T and many fixes. Middle-click autoscroll and the fork's other changes are kept. The fork's own 4.0.3 to 4.0.5, marked below, came before the original's 4.0.3 and do not hold its changes

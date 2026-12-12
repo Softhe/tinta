@@ -15,6 +15,12 @@ it is held and stops where the button is let go.
 > results, and in Help (**F1**). The tab strip's middle click still closes
 > a tab, and a sheet still pans with the middle button held.
 
+Open this file with `tinta --read-only` to try the same controls in a
+read-only window. Press Esc during autoscroll to stop it and keep the
+window open. In a separate portable copy, set `middleClickScroll=0` in
+`settings.ini` and restart to check that a middle click on the page has
+no effect.
+
 The wide table and the long code line below give the page a sideways
 scroll at narrow widths: there, moving left or right of the mark runs the
 page across too, and the mark shows four ways instead of two.

@@ -8,11 +8,13 @@
 #include "editrail.h"
 #include "input.h"
 #include "keystroke.h"
+#include "live_editor.h"
 #include "overlays.h"
 #include "render.h"
 #include "settings.h"
 #include "sidepanels.h"
 #include "touch.h"
+#include "ui_frame.h"
 #include "utils.h"
 
 #include <cmath>
@@ -51,7 +53,10 @@ void resetPage(App& app) {
 }
 
 void scenario(App& app, const char* path, int width, float scale) {
-    const std::string where = " (" + std::to_string(width) + ", " + std::to_string(scale).substr(0, 3) + "x)";
+    const std::string frameName = "mark-" + std::to_string(width) + "-" +
+                                  std::to_string((int)(scale * 100)) + "-theme-" +
+                                  std::to_string(app.currentThemeIndex) + ".png";
+    const std::string where = " (" + frameName + ")";
     app.contentScale = scale;
     app.width = (int)(width * scale);
     app.height = (int)(800 * scale);
@@ -358,11 +363,14 @@ void scenario(App& app, const char* path, int width, float scale) {
     }
 
     // The mark paints, over the page, the way it is going in the accent
+    const auto plain = uiframe::draw(app, [&] { renderAutoScrollMark(app); });
     check(autoScrollBegin(app, app.hwnd, middle, ms += 500), "it starts for the paint" + where);
     autoScrollPointer(app, app.hwnd, shifted(middle, 0, (int)dpi(app, 60)));
-    app.renderTarget->BeginDraw();
-    renderAutoScrollMark(app);
-    check(SUCCEEDED(app.renderTarget->EndDraw()), "the mark paints" + where);
+    const auto marked = uiframe::draw(app, [&] { renderAutoScrollMark(app); });
+    const auto markBounds = D2D1::RectF(middle.x - mark, middle.y - mark, middle.x + mark, middle.y + mark);
+    check(!plain.empty() && !marked.empty() && marked.differs(plain, markBounds),
+          "the mark paints where the middle button is pressed" + where);
+    check(uiframe::save(app, marked, toWide(frameName)), "the mark frame saves for inspection" + where);
 
     // Another document under it ends it
     enterEditMode(app);
@@ -451,6 +459,48 @@ void shortPage(App& app) {
     check(!autoScrollBegin(app, app.hwnd, POINT{app.width / 2, app.height / 2}, ms += 500) && !autoScrollActive(app),
           "a page that fits the window does not autoscroll");
 }
+
+void compatibility(App& app, const char* path) {
+    Settings settings = loadSettings();
+    check(settings.middleClickScroll, "middle-click autoscroll is on by default");
+    settings.middleClickScroll = false;
+    saveSettings(settings);
+    app.middleClickScroll = loadSettings().middleClickScroll;
+    check(!app.middleClickScroll, "middleClickScroll=0 survives a settings round trip");
+
+    check(openDocumentInViewer(app, toWide(path)), "the compatibility fixture opens");
+    ensureLayoutComplete(app);
+    resetPage(app);
+    const POINT middle{app.width / 2, app.height / 2};
+    check(!autoScrollBegin(app, app.hwnd, middle, ms += 500), "middleClickScroll=0 blocks autoscroll");
+    settings.middleClickScroll = true;
+    saveSettings(settings);
+    app.middleClickScroll = loadSettings().middleClickScroll;
+    check(app.middleClickScroll, "the setting can be enabled again");
+
+    app.readOnly = true;
+    check(autoScrollBegin(app, app.hwnd, middle, ms += 500), "a read-only window can autoscroll");
+    autoScrollPointer(app, app.hwnd, shifted(middle, 0, (int)dpi(app, 80)));
+    run(app, 150);
+    check(app.scrollY > 0, "the read-only document scrolls");
+    check(keystroke(app, VK_ESCAPE) && !autoScrollActive(app), "Esc only ends read-only autoscroll");
+    app.readOnly = false;
+    resetPage(app);
+
+    enterEditMode(app);
+    if (!editorLiveOn(app)) keystroke(app, VK_OEM_2, {true, false, false});
+    check(editorLiveOn(app), "the document opens in Live");
+    ensureLayoutComplete(app);
+    const std::wstring source = app.editorText;
+    check(autoScrollBegin(app, app.hwnd, middle, ms += 500) && app.autoScroll.target == TouchTarget::Document,
+          "Live autoscrolls its document");
+    autoScrollPointer(app, app.hwnd, shifted(middle, 0, (int)dpi(app, 80)));
+    run(app, 150);
+    check(app.scrollY > 0 && app.editorText == source, "Live scrolls without editing the document");
+    check(keystroke(app, VK_ESCAPE) && !autoScrollActive(app) && editorLiveOn(app),
+          "Esc ends autoscroll and keeps Live open");
+    exitEditMode(app);
+}
 }  // namespace
 
 int runAutoScrollTests(const char* path) {
@@ -467,6 +517,7 @@ int runAutoScrollTests(const char* path) {
         for (int width : {1050, 650})
             for (float scale : {1.0f, 1.5f}) scenario(app, path, width, scale);
     }
+    compatibility(app, path);
     shortPage(app);
     autoScrollEnd(app, app.hwnd);
     DestroyWindow(app.hwnd);

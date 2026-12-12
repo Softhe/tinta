@@ -103,7 +103,10 @@ void renderSearchOverlay(App& app) {
         float textX = barX + dpi(app, 42.0f);
         size_t matchCount = app.editMode ? app.editorSearchMatches.size() : app.searchMatches.size();
         std::wstring countText;
-        if (!app.searchQuery.empty()) {
+        if (app.showSearchPanel && app.searchNamesOnly && !app.searchQuery.empty()) {
+            matchCount = app.folderResults.size();
+            if (!app.folderSearchPending) countText = std::to_wstring(matchCount);
+        } else if (!app.searchQuery.empty()) {
             int currentIdx = app.editMode ? app.editorSearchCurrentIndex : app.searchCurrentIndex;
             if (matchCount == 0) countText = tr(app, "search.no_matches");
             else {
@@ -628,8 +631,10 @@ void renderFolderBrowser(App& app) {
                 if (isFolder) drawFolderGlyph(app, gcx, gcy, dpi(app, 13.0f), glyphColor, true);
                 else drawPageGlyph(app, gcx, gcy, dpi(app, 13.0f), glyphColor, true);
             };
-            drawAddButton(folderBtnX, true);
-            drawAddButton(fileBtnX, false);
+            if (!app.readOnly) {
+                drawAddButton(folderBtnX, true);
+                drawAddButton(fileBtnX, false);
+            }
 
             // Pin toggle (#156): a pinned browser survives document clicks
             {
@@ -1886,12 +1891,12 @@ std::vector<HelpSection> helpSections(const App& app) {
     }});
     sections.push_back({tr(app, "help.section.view"), {
         {kSearch,          tr(app, "help.view.search")},
-        {L"Enter",         tr(app, "help.view.next_match")},
+        {L"Enter / F3",    tr(app, "help.view.next_match")},
         {L"Ctrl+Shift+F",  tr(app, "help.view.search_results")},
         {keyLabel(app.keymap[KA_BROWSE]), tr(app, "help.view.folder_browser")},
         {keyLabel(app.keymap[KA_TOC]),    tr(app, "help.view.toc")},
         {L"Ctrl+T",        tr(app, "help.view.new_tab")},
-        {L"Ctrl+Tab",      tr(app, "help.view.next_tab")},
+        {L"Ctrl+Tab / Ctrl+PgDn", tr(app, "help.view.next_tab")},
         {L"Ctrl+W / Ctrl+F4", tr(app, "help.view.close_tab")},
         {L"Ctrl+Shift+T",  tr(app, "tab.menu.reopen")},
         {keyLabel(app.keymap[KA_THEME]),  tr(app, "help.view.theme")},
@@ -2295,10 +2300,10 @@ void renderPrintPreview(App& app) {
 
     IDWriteTextFormat* uiFmt = nullptr;
     IDWriteTextFormat* btnFmt = nullptr;
-    app.dwriteFactory->CreateTextFormat(L"Segoe UI", nullptr,
+    app.dwriteFactory->CreateTextFormat(paint::uiFace(), nullptr,
         DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
         13.0f * ui, L"en-us", &uiFmt);
-    app.dwriteFactory->CreateTextFormat(L"Segoe UI", nullptr,
+    app.dwriteFactory->CreateTextFormat(paint::uiFace(), nullptr,
         DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
         13.0f * ui, L"en-us", &btnFmt);
     useUiFontFallback(app, uiFmt);
@@ -2645,7 +2650,7 @@ std::vector<SettingsGroupSpec> settingsPage(App& app, int section) {
     if (section == 0) {
         SettingsRowSpec files;
         files.controlOnly = true;
-        page.push_back({tr(app, "settings.group.interface"), {dropdown, dropdown}});
+        page.push_back({tr(app, "settings.group.interface"), {dropdown, dropdown, toggle}});
         page.push_back({tr(app, "settings.group.files"), {toggle, toggle, toggle, toggle, toggle}});
         page.push_back({tr(app, "settings.config_files"), {files}});
     } else if (section == 1) {
@@ -2656,7 +2661,7 @@ std::vector<SettingsGroupSpec> settingsPage(App& app, int section) {
         const SettingsRowSpec themes{settingsChipsWidth(
             app, {tr(app, "settings.browse"), tr(app, "settings.edit"), tr(app, "settings.import"),
                   tr(app, "settings.new")})};
-        page.push_back({tr(app, "settings.group.reading"), {slider, slider, toggle, folding}});
+        page.push_back({tr(app, "settings.group.reading"), {slider, slider, toggle, toggle, toggle, folding}});
         page.push_back({tr(app, "settings.group.theme"), {toggle, themes}});
         page.push_back({tr(app, "settings.group.window"), {side, toggle}});
     } else if (section == 2) {
@@ -3099,6 +3104,8 @@ void renderSettingsOverlay(App& app) {
             dropdown(slot, tr(app, profKey), app.settingsKeysOpen, SET_KEYS_DROPDOWN, SET_EDIT_KEYS,
                      app.settingsKeysBox);
         }
+        toggleRow("settings.escape_exit", "settings.escape_exit.hint",
+                  app.escapeToExit, SET_TOGGLE_ESCAPE_EXIT);
         toggleRow("settings.folder_search", "settings.folder_search.hint",
                   app.folderSearchEnabled, SET_TOGGLE_FOLDERSEARCH);
         toggleRow("settings.browse_focus_path", "settings.browse_focus_path.hint",
@@ -3125,6 +3132,9 @@ void renderSettingsOverlay(App& app) {
                app.zenWidthPct, SET_SLIDER_ZEN, 1);
         toggleRow("settings.heading_rules", "settings.heading_rules.hint",
                   app.headingRules, SET_TOGGLE_HEADRULES);
+        toggleRow("settings.wrap_code", "settings.wrap_code.hint", app.wrapCode, SET_TOGGLE_WRAPCODE);
+        toggleRow("settings.strict_breaks", "settings.strict_breaks.hint",
+                  app.strictLineBreaks, SET_TOGGLE_STRICT_BREAKS);
         {
             // Folding sections (#316): Off, On (arrows beside headings), or
             // Folded (documents open with every section folded). Each
@@ -4172,7 +4182,8 @@ void renderThemeEditor(App& app) {
             // (#284)
             int row = 0;
             for (size_t i = 0; !chosen.empty() && i < app.systemFontFamilies.size(); i++) {
-                if (_wcsicmp(app.systemFontFamilies[i].c_str(), chosen.c_str()) == 0) {
+                if (_wcsicmp(app.systemFontFamilies[i].c_str(), chosen.c_str()) == 0 ||
+                    _wcsicmp(app.systemFontLabels[i].c_str(), chosen.c_str()) == 0) {
                     row = (int)i + lead;
                     break;
                 }
@@ -4188,8 +4199,13 @@ void renderThemeEditor(App& app) {
             const std::wstring fam = same ? (app.themeEditorFont.empty() ? std::wstring(L"Segoe UI")
                                                                          : app.themeEditorFont)
                                           : app.systemFontFamilies[i - lead];
-            const std::wstring shown = same ? std::wstring(tr(app, "theme.editor.font.same")) : fam;
-            bool selected = same ? chosen.empty() : _wcsicmp(fam.c_str(), chosen.c_str()) == 0;
+            // The family's name in the interface's language (#332); a
+            // theme written by hand may name it either way
+            const std::wstring shown = same ? std::wstring(tr(app, "theme.editor.font.same"))
+                                            : app.systemFontLabels[i - lead];
+            bool selected = same ? chosen.empty()
+                                 : _wcsicmp(fam.c_str(), chosen.c_str()) == 0 ||
+                                   _wcsicmp(shown.c_str(), chosen.c_str()) == 0;
             if (selected) {
                 D2D1_COLOR_F hl = themeUiAccent(base); hl.a = 0.18f;
                 app.brush->SetColor(hl);

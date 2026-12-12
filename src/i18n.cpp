@@ -129,6 +129,13 @@ const Entry kEntries[] = {
     { "search.match_count",    L"%d of %zu",                                L"\u7B2C %d / %zu \u4E2A",                       L"%d / %zu \u4EF6", L"%d / %zu\uAC1C" },
     { "search.results.title", L"Results", L"\u641C\u7D22\u7ED3\u679C", L"\u691C\u7D22\u7D50\u679C", L"\uAC80\uC0C9 \uACB0\uACFC" },
     { "search.results.tabs", L"Open tabs", L"\u5DF2\u6253\u5F00\u7684\u6807\u7B7E\u9875", L"\u958B\u3044\u3066\u3044\u308B\u30BF\u30D6", L"\uC5F4\uB9B0 \uD0ED" },
+    { "title.read_only", L"Read-only", L"\u53ea\u8bfb", L"\u8aad\u307f\u53d6\u308a\u5c02\u7528", L"\uc77d\uae30 \uc804\uc6a9" },
+    { "search.results.names", L"File names only", L"\u4ec5\u641c\u7d22\u6587\u4ef6\u540d", L"\u30d5\u30a1\u30a4\u30eb\u540d\u306e\u307f", L"\ud30c\uc77c \uc774\ub984\ub9cc" },
+    { "settings.strict_breaks", L"Strict line breaks", L"\u4e25\u683c\u6362\u884c", L"\u53b3\u5bc6\u306a\u6539\u884c", L"\uc5c4\uaca9\ud55c \uc904 \ubc14\uafc8" },
+    { "settings.strict_breaks.hint", L"Turn off to show each Enter as a line break", L"\u5173\u95ed\u540e\uff0c\u6309\u4e00\u6b21\u56de\u8f66\u5373\u53ef\u6362\u884c", L"\u30aa\u30d5\u306b\u3059\u308b\u3068 Enter \u3067\u5e38\u306b\u6539\u884c", L"\ub044\uba74 Enter\ub9c8\ub2e4 \uc904 \ubc14\uafc8" },
+    { "settings.escape_exit", L"Exit with Esc", L"\u6309 Esc \u9000\u51fa", L"Esc \u3067\u7d42\u4e86", L"Esc \ud0a4\ub85c \uc885\ub8cc" },
+    { "settings.escape_exit.hint", L"Close Tinta with Esc in reading view", L"\u5728\u9605\u8bfb\u6a21\u5f0f\u4e0b\u6309 Esc \u5173\u95ed Tinta", L"\u95b2\u89a7\u4e2d\u306b Esc \u3067 Tinta \u3092\u9589\u3058\u308b", L"\uc77d\uae30 \ubaa8\ub4dc\uc5d0\uc11c Esc\ub85c Tinta \ub2eb\uae30" },
+    { "search.results.open", L"Enter opens first file", L"\u56de\u8f66\u6253\u5f00\u9996\u4e2a\u6587\u4ef6", L"Enter \u3067\u5148\u982d\u3092\u958b\u304f", L"Enter\ub85c \uccab \ud30c\uc77c \uc5f4\uae30" },
     { "search.results.folder", L"This folder", L"\u6B64\u6587\u4EF6\u5939", L"\u3053\u306E\u30D5\u30A9\u30EB\u30C0\u30FC", L"\uC774 \uD3F4\uB354" },
     { "search.results.type", L"Type to search", L"\u8F93\u5165\u4EE5\u641C\u7D22", L"\u5165\u529B\u3057\u3066\u691C\u7D22", L"\uC785\uB825\uD558\uC5EC \uAC80\uC0C9" },
     { "search.results.scanning", L"Searching other files...", L"\u6B63\u5728\u641C\u7D22\u5176\u4ED6\u6587\u4EF6...", L"\u4ED6\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u691C\u7D22\u4E2D...", L"\uB2E4\uB978 \uD30C\uC77C \uAC80\uC0C9 \uC911..." },
@@ -449,6 +456,8 @@ const Entry kEntries[] = {
     { "tabs.switcher.header", L"OPEN FILES", L"\u6253\u5F00\u7684\u6587\u4EF6", L"\u958B\u3044\u3066\u3044\u308B\u30D5\u30A1\u30A4\u30EB", L"\uC5F4\uB9B0 \uD30C\uC77C" },
     { "tabs.card.unsaved", L"Unsaved changes", L"\u6709\u672A\u4FDD\u5B58\u7684\u66F4\u6539", L"\u672A\u4FDD\u5B58\u306E\u5909\u66F4\u304C\u3042\u308A\u307E\u3059", L"\uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD \uC0AC\uD56D" },
     { "tabs.card.missing", L"Moved or deleted on disk", L"\u5DF2\u5728\u78C1\u76D8\u4E0A\u79FB\u52A8\u6216\u5220\u9664", L"\u30C7\u30A3\u30B9\u30AF\u4E0A\u3067\u79FB\u52D5\u307E\u305F\u306F\u524A\u9664\u3055\u308C\u307E\u3057\u305F", L"\uB514\uC2A4\uD06C\uC5D0\uC11C \uC774\uB3D9\uB418\uC5C8\uAC70\uB098 \uC0AD\uC81C\uB428" },
+    { "settings.wrap_code", L"Wrap long lines in code blocks", L"\u4EE3\u7801\u5757\u81EA\u52A8\u6362\u884C", L"\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u306E\u9577\u3044\u884C\u3092\u6298\u308A\u8FD4\u3059", L"\uCF54\uB4DC \uBE14\uB85D\uC758 \uAE34 \uC904 \uBC14\uAFC8" },
+    { "settings.wrap_code.hint", L"Off: the page scrolls sideways instead", L"\u5173\u95ED\u65F6\uFF0C\u8FC7\u957F\u7684\u884C\u9700\u6A2A\u5411\u6EDA\u52A8\u67E5\u770B", L"\u30AA\u30D5: \u30DA\u30FC\u30B8\u3092\u6A2A\u306B\u30B9\u30AF\u30ED\u30FC\u30EB\u3057\u307E\u3059", L"\uB044\uBA74 \uD398\uC774\uC9C0\uB97C \uC606\uC73C\uB85C \uC2A4\uD06C\uB864\uD569\uB2C8\uB2E4" },
     { "settings.heading_rules", L"Heading separators", L"\u6807\u9898\u5206\u9694\u7EBF", L"\u898B\u51FA\u3057\u306E\u533A\u5207\u308A\u7DDA", L"\uC81C\uBAA9 \uAD6C\uBD84\uC120" },
     { "settings.heading_rules.hint", L"Draw a line under level 1 and 2 headings", L"\u5728\u4E00\u7EA7\u548C\u4E8C\u7EA7\u6807\u9898\u4E0B\u65B9\u7ED8\u5236\u6A2A\u7EBF", L"\u30EC\u30D9\u30EB1\u30682\u306E\u898B\u51FA\u3057\u306E\u4E0B\u306B\u7DDA\u3092\u5F15\u304F", L"1\uB2E8\uACC4\uC640 2\uB2E8\uACC4 \uC81C\uBAA9 \uC544\uB798\uC5D0 \uC120\uC744 \uADF8\uB9BD\uB2C8\uB2E4" },
     { "signal.notifications", L"Notifications", L"\u901A\u77E5", L"\u901A\u77E5", L"\uC54C\uB9BC" },
@@ -924,9 +933,16 @@ struct RuntimeLanguage {
     int compiledColumn;       // 0..3 into Entry, or -1 for ini-only languages
 };
 
-std::vector<RuntimeLanguage> g_langs;
-std::unordered_map<std::string,
-                   std::unordered_map<std::string, std::wstring>> g_overrides;
+std::vector<RuntimeLanguage>& langsStorage() {
+    static std::vector<RuntimeLanguage> langs;
+    return langs;
+}
+using OverrideMap = std::unordered_map<std::string, std::unordered_map<std::string, std::wstring>>;
+OverrideMap& overridesStorage() {
+    static OverrideMap overrides;
+    return overrides;
+}
+bool g_seededBuiltin[4] = {};  // 0=de, 1=fr, 2=it, 3=ru
 
 // Common languages pre-registered for system-language detection and the
 // languages.ini translator template. Only languages that actually carry
@@ -1103,6 +1119,13 @@ const BuiltinTranslation kBuiltinTranslations[] = {
       L"%d di %zu" },
     { "search.results.title", L"Ergebnisse", L"R\u00E9sultats", L"Risultati" },
     { "search.results.tabs", L"Ge\u00F6ffnete Tabs", L"Onglets ouverts", L"Schede aperte" },
+    { "title.read_only", L"Schreibgesch\u00fctzt", L"Lecture seule", L"Sola lettura" },
+    { "search.results.names", L"Nur Dateinamen", L"Noms de fichiers seuls", L"Solo nomi dei file" },
+    { "settings.strict_breaks", L"Strikte Zeilenumbr\u00fcche", L"Sauts de ligne stricts", L"Interruzioni di riga rigide" },
+    { "settings.strict_breaks.hint", L"Aus zeigt jeden Umbruch im Text", L"D\u00e9sactiver pour garder chaque saut de ligne", L"Disattiva per mantenere ogni a capo" },
+    { "settings.escape_exit", L"Mit Esc beenden", L"Quitter avec \u00c9chap", L"Esci con Esc" },
+    { "settings.escape_exit.hint", L"In der Leseansicht mit Esc beenden", L"Fermer Tinta avec \u00c9chap en lecture", L"Chiudi Tinta con Esc in lettura" },
+    { "search.results.open", L"Enter \u00f6ffnet erste Datei", L"Entr\u00e9e ouvre le premier", L"Invio apre il primo file" },
     { "search.results.folder", L"Dieser Ordner", L"Ce dossier", L"Questa cartella" },
     { "search.results.type", L"Tippen zum Suchen", L"Saisissez pour rechercher", L"Digita per cercare" },
     { "search.results.scanning", L"Andere Dateien werden durchsucht...", L"Recherche dans les autres fichiers...", L"Ricerca negli altri file..." },
@@ -1778,6 +1801,8 @@ const BuiltinTranslation kBuiltinTranslations[] = {
       L"FILE APERTI" },
     { "tabs.card.unsaved", L"Ungespeicherte \u00C4nderungen", L"Modifications non enregistr\u00E9es", L"Modifiche non salvate" },
     { "tabs.card.missing", L"Auf dem Datentr\u00E4ger verschoben oder gel\u00F6scht", L"D\u00E9plac\u00E9 ou supprim\u00E9 sur le disque", L"Spostato o eliminato dal disco" },
+    { "settings.wrap_code", L"Lange Codezeilen umbrechen", L"Retour \u00E0 la ligne dans le code", L"A capo nei blocchi di codice" },
+    { "settings.wrap_code.hint", L"Aus: Die Seite wird seitw\u00E4rts gescrollt", L"D\u00E9sactiv\u00E9 : la page d\u00E9file sur le c\u00F4t\u00E9", L"Disattivato: la pagina scorre di lato" },
     { "settings.heading_rules",
       L"Trennlinien unter \u00DCberschriften",
       L"S\u00E9parateurs de titres",
@@ -3380,28 +3405,51 @@ const BuiltinTranslation kBuiltinTranslations[] = {
       L"Espandi tutte le sezioni" },
 };
 
-void seedBuiltinOverrides() {
-    for (const BuiltinTranslation& t : kBuiltinTranslations) {
-        if (t.de) g_overrides["de"][t.key] = t.de;
-        if (t.fr) g_overrides["fr"][t.key] = t.fr;
-        if (t.it) g_overrides["it"][t.key] = t.it;
-    }
-    static const struct { const char* key; const wchar_t* text; } russian[] = {
+int builtinOverrideSlot(std::string_view id) {
+    if (id == "de") return 0;
+    if (id == "fr") return 1;
+    if (id == "it") return 2;
+    if (id == "ru") return 3;
+    return -1;
+}
+
+void ensureBuiltinOverridesFor(std::string_view id) {
+    const int slot = builtinOverrideSlot(id);
+    if (slot < 0 || g_seededBuiltin[slot]) return;
+    g_seededBuiltin[slot] = true;
+    auto& table = overridesStorage()[std::string(id)];
+    if (slot == 0) {
+        for (const BuiltinTranslation& t : kBuiltinTranslations) {
+            if (t.de) table.emplace(t.key, t.de);
+        }
+    } else if (slot == 1) {
+        for (const BuiltinTranslation& t : kBuiltinTranslations) {
+            if (t.fr) table.emplace(t.key, t.fr);
+        }
+    } else if (slot == 2) {
+        for (const BuiltinTranslation& t : kBuiltinTranslations) {
+            if (t.it) table.emplace(t.key, t.it);
+        }
+    } else if (slot == 3) {
+        static const struct { const char* key; const wchar_t* text; } russian[] = {
 #include "i18n_ru.inc"
-    };
-    for (const auto& t : russian) g_overrides["ru"][t.key] = t.text;
+        };
+        for (const auto& t : russian) table.emplace(t.key, t.text);
+    }
 }
 
 std::wstring langUtf8ToWide(const std::string& s);
 
 void ensureBaseLanguages() {
-    if (!g_langs.empty()) return;
+    auto& langs = langsStorage();
+    if (!langs.empty()) return;
+    langs.reserve(LANG_COUNT + sizeof(kSeedLanguages) / sizeof(kSeedLanguages[0]));
     for (int i = 0; i < LANG_COUNT; i++) {
         const char* ids[] = {"en", "zh", "ja", "ko"};
-        g_langs.push_back({ids[i], LANGUAGES[i].nativeName, i});
+        langs.push_back({ids[i], LANGUAGES[i].nativeName, i});
     }
     for (const SeedLanguage& seed : kSeedLanguages) {
-        g_langs.push_back({seed.id, langUtf8ToWide(seed.nativeUtf8), -1});
+        langs.push_back({seed.id, langUtf8ToWide(seed.nativeUtf8), -1});
     }
 }
 
@@ -3433,8 +3481,10 @@ std::string normalizeLanguageId(std::string id) {
 }
 
 const wchar_t* overrideFor(const std::string& id, const char* key) {
-    auto oit = g_overrides.find(id);
-    if (oit == g_overrides.end()) return nullptr;
+    ensureBuiltinOverridesFor(id);
+    auto& overrides = overridesStorage();
+    auto oit = overrides.find(id);
+    if (oit == overrides.end()) return nullptr;
     auto kit = oit->second.find(key);
     return kit != oit->second.end() ? kit->second.c_str() : nullptr;
 }
@@ -3444,54 +3494,64 @@ const wchar_t* overrideFor(const std::string& id, const char* key) {
 
 int languageCount() {
     ensureBaseLanguages();
-    return (int)g_langs.size();
+    return (int)langsStorage().size();
 }
 
 const wchar_t* languageNameAt(int index) {
     ensureBaseLanguages();
-    if (index < 0 || index >= (int)g_langs.size()) index = 0;
-    return g_langs[index].nativeName.c_str();
+    const auto& langs = langsStorage();
+    if (index < 0 || index >= (int)langs.size()) index = 0;
+    return langs[index].nativeName.c_str();
 }
 
 std::string languageIdAt(int index) {
     ensureBaseLanguages();
-    if (index < 0 || index >= (int)g_langs.size()) index = 0;
-    return g_langs[index].id;
+    const auto& langs = langsStorage();
+    if (index < 0 || index >= (int)langs.size()) index = 0;
+    return langs[index].id;
 }
 
 bool languageHasTranslations(int index) {
     ensureBaseLanguages();
-    if (index < 0 || index >= (int)g_langs.size()) return true;
-    const RuntimeLanguage& lang = g_langs[index];
+    const auto& langs = langsStorage();
+    if (index < 0 || index >= (int)langs.size()) return true;
+    const RuntimeLanguage& lang = langs[index];
     if (lang.compiledColumn >= 0 &&
         compiledColumnHasTranslations(lang.compiledColumn)) return true;
-    auto it = g_overrides.find(lang.id);
-    return it != g_overrides.end() && !it->second.empty();
+    if (builtinOverrideSlot(lang.id) >= 0) return true;
+    const auto& overrides = overridesStorage();
+    auto it = overrides.find(lang.id);
+    return it != overrides.end() && !it->second.empty();
 }
 
 int languageCompiledColumn(int index) {
     ensureBaseLanguages();
-    if (index < 0 || index >= (int)g_langs.size()) return 0;
-    return g_langs[index].compiledColumn;
+    const auto& langs = langsStorage();
+    if (index < 0 || index >= (int)langs.size()) return 0;
+    return langs[index].compiledColumn;
 }
 
 int languageIndexById(const std::string& rawId) {
     ensureBaseLanguages();
+    const auto& langs = langsStorage();
     std::string id = normalizeLanguageId(rawId);
-    for (size_t i = 0; i < g_langs.size(); i++) {
-        if (g_langs[i].id == id) return (int)i;
+    for (size_t i = 0; i < langs.size(); i++) {
+        if (langs[i].id == id) return (int)i;
     }
     return -1;
 }
 
 void loadLanguageOverrides() {
-    g_langs.clear();   // rebuild: compiled + seeded roster, then ini extras
-    g_overrides.clear();
+    auto& langs = langsStorage();
+    auto& overrides = overridesStorage();
+    langs.clear();   // rebuild: compiled + seeded roster, then ini extras
+    overrides.clear();
+    for (bool& seeded : g_seededBuiltin) seeded = false;
     ensureBaseLanguages();
-    seedBuiltinOverrides();  // de/fr/it/ru ship built-in; ini values override
 
     std::wstring path = languagesIniPath();
     if (path.empty()) return;
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     std::ifstream file(path);
     if (!file) return;
 
@@ -3504,8 +3564,8 @@ void loadLanguageOverrides() {
             std::string id = normalizeLanguageId(line.substr(1, line.size() - 2));
             locale = languageIndexById(id);
             if (locale < 0 && !id.empty()) {
-                g_langs.push_back({id, langUtf8ToWide(id), -1});
-                locale = (int)g_langs.size() - 1;
+                langs.push_back({id, langUtf8ToWide(id), -1});
+                locale = (int)langs.size() - 1;
             }
             continue;
         }
@@ -3516,9 +3576,10 @@ void loadLanguageOverrides() {
         std::wstring value = langUtf8ToWide(line.substr(eq + 1));
         if (value.empty()) continue;
         if (key == "name") {
-            g_langs[locale].nativeName = std::move(value);
+            langs[locale].nativeName = std::move(value);
         } else {
-            g_overrides[g_langs[locale].id][key] = std::move(value);
+            ensureBuiltinOverridesFor(langs[locale].id);
+            overrides[langs[locale].id][key] = std::move(value);
         }
     }
 }

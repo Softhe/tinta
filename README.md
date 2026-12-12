@@ -75,7 +75,7 @@ It's a viewer first: perfect as the double-click default for `.md` and `.mmd` fi
 - **Export as HTML, DOCX, or PDF** - Right-click and pick "Export as..." for a self-contained web page, a Word document that opens natively, or a vector PDF; diagrams and math come along in every format
 - **Pandoc export** - With [pandoc](https://pandoc.org) installed (or pointed at in settings), the editor offers EPUB, OpenDocument, PowerPoint, RTF and LaTeX too; rich formats convert from Tinta's own HTML export so diagrams and math survive as vector graphics
 - **Sheets** - An infinite canvas of notes, made from the start page (S), where a Sheet tour shows the moves: cards are Markdown files in the sheet's folder, joined by arrows and gathered in groups, zoomed from titles down to the rendered note. Arrow keys walk between cards and Tab grows a mind map; links written in the notes show as ghost lines; a group can be a lane that writes `status:` into the notes dropped in it; the sheet compiles into one document, presents along its arrows, tidies itself, and turns a pasted Mermaid flowchart into cards. A `.smd` is readable Markdown with a JSON Canvas block, and Obsidian `.canvas` files open too. See [Sheets](docs/sheets.md)
-- **Start page** - Bare launches land on a launcher with recent files, quick actions labeled with your actual key bindings, and built-in guides; closing the last tab returns there, and Ctrl+T opens it as a new tab
+- **Start page** - Bare launches land on a launcher with recent files, quick actions labeled with your actual key bindings, and built-in guides; closing the last tab returns there, and Ctrl+T or the + button opens it as a new tab
 - **Review annotations** - Select text and press `A` to attach a note, stored as an invisible HTML comment in the file itself. Annotated passages get a tint and a marker rail beside the scrollbar; hover previews, click edits, and a copy-for-agent button turns the whole review into a paste-ready task list for any coding agent - as the agent fixes items and deletes the comments, the marks vanish live
 - **File references** - Plain-text paths like `docs/plan.md` become real links: live targets open as tabs, missing ones render as faded ghosts. Mouse back/forward (or Alt+arrows) walks your jumps with exact scroll restore
 - **Link peek** - Rest the pointer on a local `.md` or wiki link and the target appears fully rendered in a panel beside it, no tab opened
@@ -87,24 +87,29 @@ It's a viewer first: perfect as the double-click default for `.md` and `.mmd` fi
 - **Paste screenshots** - Ctrl+V a bitmap in edit mode and it saves as a PNG beside the document with the link inserted
 - **Pin on top** - A pushpin in the title bar keeps the window above every other app, and Tinta remembers it for the next window
 - **Rich tables** - Tables with bold, italic, code, and clickable links in cells
-- **Tabs** - Win11 Notepad-style tabs in the title bar: files opened from Explorer join the window as tabs, Ctrl+Tab or the mouse wheel over the strip cycles, Ctrl+W or Ctrl+F4 closes (Ctrl+F4 also while editing, where Ctrl+W is word wrap), middle-click closes, Ctrl+Shift+T reopens the tab closed last (with its place, scroll and any unsaved text; a sweep of closes comes back together), Ctrl+T opens the start page in a new tab, unsaved buffers show a dot, resting the pointer on a tab shows its full name, its folder and what its dot means, and dragging reorders tabs. Right-click a tab for close operations (close, close all but this, close all to the left/right), pin tab, copy path and reveal in Explorer, then reopen closed tab with the last five closed tabs by name. A pinned tab moves to the start of the row and shrinks to its name's first letter, stays when the others are closed, and comes back pinned with the session. Pulling a tab out of the strip floats it as a card: drop it on open space for a new window (which keeps the tab row), or onto another Tinta window to move it there — and dropping a single-file window onto a tab strip merges it back. Single-file windows stay tabless; turn the Explorer behavior off with the "Open files in tabs" setting. Tinta starts with the tabs it was closed with; with Settings → General → **Reopen tabs from last time** off (`reopenTabs=0` in `settings.ini`) a file opens alone and only the pinned tabs come back
+- **HTML tables** - A `<table>` written in HTML is drawn like a pipe table, with its header cells, a caption, formatting and line breaks in cells, and the end tags HTML lets a table leave out. Cells joined with `rowspan` and `colspan` cover their rows and columns on the page, in print and PDF and in the HTML and Word exports
+- **Tabs** - Win11 Notepad-style tabs in the title bar: files opened from Explorer join the window as tabs, Ctrl+Tab, Ctrl+PgDn and Ctrl+PgUp or the mouse wheel over the strip cycle, Ctrl+W or Ctrl+F4 closes (Ctrl+F4 also while editing, where Ctrl+W is word wrap), middle-click closes, Ctrl+Shift+T reopens the tab closed last (with its place, scroll and any unsaved text; a sweep of closes comes back together), Ctrl+T opens the start page in a new tab, unsaved buffers show a dot, resting the pointer on a tab shows its full name, its folder and what its dot means, and dragging reorders tabs. Right-click a tab for close operations (close, close all but this, close all to the left/right), pin tab, copy path and reveal in Explorer, then reopen closed tab with the last five closed tabs by name. A pinned tab moves to the start of the row and shrinks to its name's first letter, stays when the others are closed, and comes back pinned with the session. Pulling a tab out of the strip floats it as a card: drop it on open space for a new window (which keeps the tab row), or onto another Tinta window to move it there — and dropping a single-file window onto a tab strip merges it back. Single-file windows stay tabless; turn the Explorer behavior off with the "Open files in tabs" setting. Tinta starts with the tabs it was closed with; with Settings → General → **Reopen tabs from last time** off (`reopenTabs=0` in `settings.ini`) a file opens alone and only the pinned tabs come back
 - **Folder browser** - Press B to browse and open Markdown or Mermaid files (Ctrl+click a file to open it in a new tab)
 - **Table of contents** - Press Tab to see document headings, click to jump; the panel follows your reading position, and typing filters the headings
 - **Folding sections** - In the reading view, the arrow beside a heading folds its section and opens it again, and right-clicking the page offers Fold all sections. Contents still lists every heading, fainter when folded, and jumping to one, following a link to it or searching for a word in a folded section opens the sections around it. Settings → Appearance → Fold sections turns the arrows off, or opens every document folded
 - **Unified editor** - Press `:` to edit: your raw Markdown on the left with the rendered page docked beside it. A slim line-number gutter, a soft accent wash on the caret's line and its rendered block, a tool rail with formatting controls (its bullet, numbered, task and quote buttons mark every selected line) plus table-size and diagram-template pickers, and Markdown assists (lists continue on Enter and on a paste of several lines, Tab indents, Ctrl+B/I wrap, and a quote, bracket or `* ~ ^ = :` typed over a selection wraps it). Alt+↑/↓ moves lines, selected text drags to another place (Ctrl+drag leaves a copy), and several carets (Alt+click, Ctrl+Alt+↑/↓, Ctrl+D) type, delete and move together, handy for lining up tables. A word and character count sits beside the Read button, for the whole document or the selection. Search and find-replace work in the editor too. The source is in colour: headings, links and code stand out, Markdown's marks go faint, and fenced code and the properties take their language's colours ([details](docs/syntax-highlighting.md#markdown-in-the-source-editor); Settings → Editor turns it off)
+- **Read-only window** - Run `tinta --read-only "meeting notes.md"` to open a separate window without editing, saving, task changes or annotations. This takes precedence over `--edit` and your usual opening mode. Every tab opened in this window stays read-only. You can still search, copy, print and export. The file's permissions stay unchanged.
+- **Line breaks** - Settings → Appearance → **Strict line breaks** is on by default. Turn it off to show a single Enter as a line break in prose and keep the break in HTML and Word exports. Your Markdown stays unchanged.
+- **Exit with Esc** - Turn this off in Settings → General to prevent an extra Esc from closing the window. Esc still dismisses panels and exits editing as usual. Q still quits.
 - **Open in the editor** - Settings → Editor → **Open Markdown files in** picks where a Markdown file opens: the reading view (as always), or the editor in Live or on its source, at the place the file was left. `E` and `Esc` still go between reading and editing, and a tab stays as you left it. Diagrams, text files and sheets open as before. Kept as `openMode=reading`, `live` or `source` in `settings.ini`
 - **Emoji shortcodes** - `:rocket:` and friends render as real emoji
 - **Fit to width** - Wide tables and diagrams grow a Fit button that shrinks them to the reading column
+- **Wrapped code** - A line of a code block that is longer than the block wraps at its edge, on the page, in print and PDF and in the HTML export, so a long line is read without scrolling sideways. Settings → Appearance → **Wrap long lines in code blocks** (`wrapCode=0` in `settings.ini`) keeps every line on one row instead
+- **Middle-click autoscroll** - Click the mouse wheel on the page, the editor, the split preview, a side panel list or Help. Move the pointer away from the mark to scroll, or return it to the mark to pause. Scrolling follows the monitor refresh rate when available. Moving farther from the mark scrolls faster, and wide pages scroll sideways too. Click, press Esc or turn the wheel to stop. If you hold the wheel down and drag, releasing it stops the scroll. Set `middleClickScroll=0` in `settings.ini` to turn it off.
 - **Draft recovery** - Unsaved quick notes are stashed continuously and offered back on the next launch. With **Close without asking** (Settings → Editor), closing Tinta skips the save prompt and keeps unsaved edits as drafts for the next launch
 - **Create on click** - Clicking a missing file reference offers to create the file and opens it ready to type
 - **Text-file references** - `.txt`, `.json`, `.yaml` and friends link like Markdown files and open as highlighted documents
 - **Update check** - Portable builds check GitHub once a day and offer a new release as a quiet, dismissible chip
-- **Search** - Find text with F or Ctrl+F, cycle through matches with Enter; every match shows as a tick on the scrollbar. Ctrl+Shift+F, or the list button at the end of the search bar, opens a results panel beside the page: every match with a snippet, grouped under its heading, then the matches in your other open tabs and in the document's folder, by line. A click jumps to a match, or opens another file in its own tab at that match
+- **Search** - Find text with F or Ctrl+F, cycle through matches with Enter or F3 (Shift+Enter or Shift+F3 for the one before); F3 with the bar closed opens it again on the word searched last, at the next match; every match shows as a tick on the scrollbar. Ctrl+Shift+F, or the list button at the end of the search bar, opens a results panel beside the page: every match with a snippet, grouped under its heading, then the matches in your other open tabs and in the document's folder, by line. A click jumps to a match, or opens another file in its own tab at that match. Select **File names only** to filter the other open tabs and Markdown files in this folder without reading their contents. Close the results panel to return to in-document search
 - **Persistent settings** - Remembers your theme, zoom level, and window position
 - **Portable mode** - Create a `settings.ini` next to `tinta.exe` (an empty file works) and the whole configuration — settings, custom themes, languages, drafts — lives beside the executable and travels with it; without one, everything stays in `%APPDATA%\Tinta`
 - **Localized interface** - English, Simplified Chinese, Japanese, Korean, German, French, and Italian UI; follows Windows or a chosen language
-- **Text selection & copy** - Select text and copy to clipboard
-- **Autoscroll** - Middle-click the page, the editor, the preview, a side panel's list or Help and move the pointer above or below the mark to scroll that way, faster the farther from it; click, press a key or turn the wheel to stop. Held and dragged instead, it stops where the button is let go
+- **Text selection & copy** - Select text and copy to clipboard. Numbered lists keep their displayed numbers when pasted into plain text
 - **Touch** - On a touchscreen a finger scrolls the page, the editor, the side panels and Help, and a flick carries on until a finger catches it; a tap clicks, a double tap selects a word, and a press held on a word selects it, extends word by word as the finger slides, and opens the context menu where it lifts (in the preview beside the editor, Copy and Select all). The application menu has **Exit editing** for leaving the editor without a keyboard, and a tap beside Help closes it. The mouse and pen work as before
 - **Zoom support** - Ctrl+scroll to zoom in/out
 - **Drag & drop** - Drop any Markdown or Mermaid file to view it
@@ -118,7 +123,7 @@ It's a viewer first: perfect as the double-click default for `.md` and `.mmd` fi
 | `Tab` | Toggle table of contents (type to filter, Enter jumps) |
 | `A` | Annotate the selected text |
 | `F` / `Ctrl+F` | Open search |
-| `Enter` | Next search match |
+| `Enter` / `F3` | Next search match; `Shift+Enter` / `Shift+F3` the one before. With the bar closed, `F3` opens it on the word searched last |
 | `Ctrl+Shift+F` | Search results panel: every match beside the page |
 | `ESC` | Close overlay / Quit |
 | `T` | Open theme chooser |
@@ -126,6 +131,7 @@ It's a viewer first: perfect as the double-click default for `.md` and `.mmd` fi
 | `Ctrl+C` | Copy selected text (or all if none selected) |
 | `Ctrl+A` | Select all text |
 | `Ctrl+Scroll` | Zoom in/out |
+| `Middle click` | Autoscroll: the view follows the pointer until a click or a key; or hold and drag |
 | `Arrow keys` / `J/K` | Scroll |
 | `Mouse back/forward` / `Alt+←/→` | Walk link jumps with scroll restore |
 | `Page Up/Down` | Page scroll |
@@ -141,10 +147,12 @@ It's a viewer first: perfect as the double-click default for `.md` and `.mmd` fi
 | `Ctrl+E` | In Source, show/hide the preview pane; in Live, read the page at full width, and `Ctrl+E` again to go back |
 | `Ctrl+Shift+E` | Read the unsaved edits at full width; `Esc` returns to the source (in edit mode) |
 | `Ctrl+W` | Toggle word wrap (in edit mode) |
+| `Ctrl+Backspace` / `Ctrl+Delete` | Delete the word before or after the caret (in edit mode, at every caret) |
 | `Alt+↑` / `Alt+↓` | Move the current line, or the selected lines, up or down (in edit mode) |
 | Drag / `Ctrl`+drag | Move the selected text to where you let go, or leave a copy there; `Esc` cancels (in edit mode) |
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` / `Alt+Click` | Add a caret above, below or at the click; `Esc` returns to one caret (in edit mode) |
 | `Ctrl+D` | Select the word, then add its next occurrence as another caret (in edit mode) |
+| `Ctrl+PgDn` / `Ctrl+PgUp` | Next / previous tab, as `Ctrl+Tab` and `Ctrl+Shift+Tab` |
 | `Ctrl+F4` | Close the current tab (viewer and edit mode) |
 | `Ctrl+Shift+T` | Reopen the tab closed last, with its place, scroll and unsaved text; again for the one before |
 | `Q` | Quit |
@@ -191,8 +199,11 @@ margins; `printMarginMm=` takes any value from 5 to 50 for printing and PDF.
 Korean letters, ahead of the ones Tinta falls back to (Microsoft YaHei UI
 first on most systems): a face with lighter bold weights, such as Source Han
 Sans or DengXian, sets bold CJK more evenly. `mathFont=` names one for
-equations, such as Latin Modern Math. Both are read at start, and a face that
-is not installed is passed over.
+equations, such as Latin Modern Math. `uiFont=` names one for the interface
+itself (tabs, menus, panels, Settings, the start page), which is Segoe UI
+otherwise: with a document font of your own in a theme, the window can be
+set in the same face. All three are read at start, and a face that is not
+installed is passed over.
 
 The interface language is available in Settings → General. It follows the
 Windows display language by default, or can be changed explicitly. Transient
@@ -254,7 +265,7 @@ This registers `.md`, `.markdown`, `.mmd`, `.puml` and `.plantuml` so you can se
 
 Tinta natively renders twenty-two Mermaid diagram families in `.mmd` files and fenced `mermaid` code blocks — no web engine involved:
 
-- **Flowcharts** (`flowchart` / `graph`) - TB/TD, BT, LR, RL layouts, `subgraph` groups, common node shapes, directed and labeled edges, `classDef`/`class`/`style` styling, and graceful handling of Mermaid 11 edge IDs and node configs
+- **Flowcharts** (`flowchart` / `graph`) - TB/TD, BT, LR, RL layouts, `subgraph` groups with a `direction` of their own, common node shapes, directed and labeled edges, `classDef`/`class`/`style` styling, and graceful handling of Mermaid 11 edge IDs and node configs
 - **Sequence diagrams** - participants and actors with aliases and `<br/>` breaks, every arrow family, activations, notes, `autonumber`, and `loop`/`alt`/`opt`/`par`/`critical`/`break` frames
 - **Class diagrams** - member blocks, stereotypes, `~T~` generics, all relation kinds with multiplicities, `note` and `note for`
 - **State diagrams** - `[*]` start/end, choice/fork/join, descriptions, directions, inline notes
@@ -306,7 +317,10 @@ or beside the portable executable: [THEMES.md](THEMES.md) is the short guide,
 with examples to start from.
 
 Themes made in the colour editor (Settings > Appearance > New) live in
-`themes.ini` in the same place. Add `inlinecode` to a `[theme]` section to color inline code
+`themes.ini` in the same place. The editor's font list names each family in
+the interface's language where the font has such a name, as Windows' own font
+lists do; a theme keeps the family's English name, and one written by hand
+may use either. Add `inlinecode` to a `[theme]` section to color inline code
 independently of fenced blocks:
 
 ```ini
