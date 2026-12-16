@@ -361,3 +361,28 @@ the Softhe fork's refresh-paced middle-click autoscroll. The upstream
 - Actual frame cadence on high-refresh monitors and physical mouse
   interaction were outside this run. Rendered frames and exports are
   under the ignored `build/` directory.
+
+## Tinta 4.2.2 port validation
+
+The Windows x64 Release build merges upstream Tinta v4.2.2 at `8ce8ff1`
+into the 4.2.0 port. The fork's refresh-paced autoscroll replaces the
+upstream implementation, as in the 4.2.0 port.
+
+- Upstream 4.2.2 makes middle-click autoscroll in Source vertical only,
+  because touch now pans long Source lines sideways. The fork follows this.
+  A new native check confirms that the editor scrolls down while its
+  horizontal offset stays the same during a diagonal pointer move.
+- Upstream added touch targets such as the lightbox, Settings, Properties
+  and the theme editor lists. Autoscroll starts only on the page, the
+  editor, a side panel list or Help, as before.
+- Release CTest passed 96 of 97 tests, including `middle_click_autoscroll`.
+  The `inline_code_theme` English font-family label check failed on this
+  machine with upstream v4.2.0 too.
+- A real read-only window, driven by posted messages, captured the mouse
+  on a middle click and released it on Esc while staying open. With
+  `middleClickScroll=0`, a 650-pixel-wide window in the Midnight theme
+  did not capture the mouse. The fixture was unchanged.
+- The mixed fixture rendered 15 print pages. HTML and DOCX exports kept
+  headings, lists, emphasis, links, the quote, code and the table.
+- Frame pacing on high-refresh monitors and a physical mouse were not
+  tested in this run.

@@ -21,6 +21,7 @@
 #include "input.h"
 #include "sidepanels.h"
 #include "source_style.h"
+#include "touch.h"
 
 #include "export.h"
 #include "sheet_ui.h"
@@ -609,8 +610,7 @@ static void editorMoveCursorVertical(App& app, bool down) {
 }
 
 // Screen-space origin of a caret at pos (the primary one or an extra)
-static bool editorCaretPointAt(App& app, size_t pos, bool upstream,
-                               D2D1_POINT_2F& point) {
+bool editorCaretPointAt(App& app, size_t pos, bool upstream, D2D1_POINT_2F& point) {
     if (!app.editMode || !app.editorTextFormat || app.editorLineStarts.empty() ||
         pos > app.editorText.size()) {
         return false;
@@ -3123,6 +3123,13 @@ void handleEditorKeyDown(App& app, HWND hwnd, WPARAM wParam) {
     }
 
     if (wParam == VK_ESCAPE) {
+        // A click on a match returns the keys to the text but leaves Find
+        // open. Dismiss it before starting either editor exit path (#356).
+        if (app.showSearch) {
+            app.escPressedOnce = false;
+            searchInputKeyDown(app, hwnd, wParam);
+            return;
+        }
         // The reading view (#236) is a preview laid over the editor: Esc
         // closes it and returns to the source. Everywhere else Esc keeps
         // its documented meaning and leaves edit mode (#242).
@@ -3681,6 +3688,15 @@ void editorTouchSelection(App& app, int x, int y, bool begin) {
     app.editorCaretUpstreamPos = std::wstring::npos;
     app.editorDesiredCol = -1;
     InvalidateRect(app.hwnd, nullptr, FALSE);
+}
+
+void editorMoveTouchHandle(App& app, size_t fixed, int x, int y) {
+    const size_t at = editorPosFromClick(app, x, y);
+    if (at == fixed || fixed > app.editorText.size()) return;
+    app.editorSelStart = fixed;
+    app.editorSelEnd = app.editorCursorPos = at;
+    app.editorHasSelection = true;
+    app.editorDesiredCol = -1;
 }
 
 void editorPrepareContextMenuAt(App& app, int x, int y) {
@@ -4587,7 +4603,7 @@ static bool overEditorScrollbarH(const App& app, float x, float y) {
            x <= bar.trackStart + bar.trackLength;
 }
 
-void handleEditorMouseDown(App& app, HWND hwnd, int x, int y) {
+void handleEditorMouseDown(App& app, HWND hwnd, int x, int y, bool touchTap) {
     float editorWidth = editorPaneWidth(app);
 
     // The insert menu resolves its rows first (design t9)
@@ -4732,6 +4748,10 @@ void handleEditorMouseDown(App& app, HWND hwnd, int x, int y) {
 
     app.editorDesiredCol = -1;
     InvalidateRect(hwnd, nullptr, FALSE);
+    if (touchTap && !shift && app.clickCount == 1) {
+        editorPositionImeWindow(app, hwnd);
+        requestTouchKeyboard(hwnd);
+    }
 }
 
 void handleEditorMouseUp(App& app, HWND hwnd, int x, int y) {

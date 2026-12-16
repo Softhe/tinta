@@ -400,13 +400,14 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
         if (connector.points.size() < 2) continue;
         bool banded = applyBand(connector.bounds.top, connector.bounds.bottom);
         brush->SetColor(connector.color);
+        auto* strokeStyle = connector.dashed ? dashedConnectorStyle(app) : nullptr;
         for (size_t i = 1; i < connector.points.size(); i++) {
             const auto& from = connector.points[i - 1];
             const auto& to = connector.points[i];
             dc->DrawLine(D2D1::Point2F(from.x + dx, from.y + dy),
                          D2D1::Point2F(to.x + dx, to.y + dy),
                          brush, connector.stroke,
-                         connector.dashed ? app.dashedStrokeStyle : nullptr);
+                         strokeStyle);
         }
         if (connector.directed) {
             const auto& tip = connector.points.back();
@@ -535,7 +536,7 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
         if (!run.layout) continue;
         if (!inRange(run.bounds.top, run.bounds.bottom)) continue;
         bool banded = applyBand(run.bounds.top, run.bounds.bottom);
-        run.rested = false;  // drawing shapes it (#340)
+        app.noteTextDrawn(run);  // drawing shapes it (#340)
         brush->SetColor(run.color);
         dc->DrawTextLayout(D2D1::Point2F(run.pos.x + dx, run.pos.y + dy),
                            run.layout, brush, textOptions);

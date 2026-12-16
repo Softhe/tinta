@@ -129,6 +129,47 @@ void fieldEditing(App& app) {
     key(app, VK_ESCAPE, 27);
     check(!app.showSearch && sourceEditorHasFocus(app), "Escape returns typing to source");
 }
+void touchFields(App& app) {
+    const auto source = app.editorText;
+    key(app, 'H', 8, true);
+    for (int width : {650, 1050}) for (float scale : {1.0f, 1.5f}) {
+        app.width = width; app.contentScale = scale;
+        paint(app);
+        for (int field : {0, 1}) {
+            releaseSearchInput(app);
+            const auto rect = app.searchFields[field].textRect;
+            check(searchInputMouseDown(app, app.hwnd, rect.left, rect.top + 2, true),
+                  "touch press is handled by the chosen search field");
+            check(app.searchActive && app.replaceFieldActive == (field == 1) &&
+                      app.searchFields[field].caret == 0 && app.searchSelectingField == field,
+                  "touch places the Find/Replace caret before requesting the keyboard");
+            searchInputMouseUp(app);
+            check(app.searchSelectingField == -1 && GetCapture() != app.hwnd,
+                  "touch field selection releases capture");
+            const auto before = field ? app.replaceText : app.searchQuery;
+            type(app, L"Z");
+            check((field ? app.replaceText : app.searchQuery) == L"Z" + before &&
+                      app.editorText == source,
+                  "typing after a touch edits only the chosen field");
+        }
+        check(!searchInputMouseDown(app, app.hwnd, -20, -20, true),
+              "a touch outside the inputs is not consumed as a field press");
+    }
+    app.width = 1050; app.contentScale = 1;
+    closeSearchInput(app);
+    check(!searchInputMouseDown(app, app.hwnd, 0, 0, true), "hidden Find ignores touch input");
+    exitEditMode(app);
+    key(app, 'F', 6, true);
+    paint(app);
+    const auto rect = app.searchFields[0].textRect;
+    check(searchInputMouseDown(app, app.hwnd, rect.left, rect.top + 2, true) &&
+              app.searchActive && !app.editMode, "viewer Find accepts touch without entering editing");
+    searchInputMouseUp(app);
+    closeSearchInput(app);
+    enterEditMode(app);
+    // The hidden harness window deliberately cannot show the actual InputPane.
+    // Windows promotion and visible keyboard behavior require the device fixture.
+}
 void focusTransfers(App& app) {
     auto reset = [&]() {
         closeSearchInput(app); tableEditCancel(app);
@@ -178,6 +219,35 @@ void focusTransfers(App& app) {
     key(app, 'F', 6, true);
     check(app.searchActive && !app.searchReplaceMode, "Ctrl+F refocuses an already visible bar");
     key(app, VK_ESCAPE);
+    // The text has the keys again and the bar is still visible (#356).
+    for (unsigned shortcut : {'F', 'H'}) {
+        reset();
+        keystroke(app, shortcut, {true});
+        type(app, L"lantern");
+        paint(app);
+        D2D1_POINT_2F point{};
+        check(editorCaretPoint(app, point), "the first match has a caret position");
+        click(app, point.x + 10, point.y + 6);
+        const size_t caret = app.editorCursorPos;
+        const size_t start = app.editorText.find(L"lantern");
+        check(app.showSearch && !app.searchActive && caret > start && caret < start + 7,
+              "clicking inside the first match returns focus to the source");
+        auto text = app.editorText;
+        type(app, L"x");
+        text.insert(caret, L"x");
+        keystroke(app, VK_ESCAPE);
+        check(!app.showSearch && !app.searchReplaceMode && app.editorSearchMatches.empty() &&
+              app.searchLast.query == L"lantern", "Esc closes the bar and remembers the search for F3");
+        check(app.editMode && !app.confirmExitPending && !app.escPressedOnce && app.editorDirty &&
+              app.editorText == text && app.editorCursorPos == caret + 1,
+              "Esc leaves the edit and caret in place without asking to exit");
+        type(app, L"k");
+        text.insert(caret + 1, L"k");
+        check(app.editorText == text, "typing continues at the match");
+        keystroke(app, VK_ESCAPE);
+        check(app.confirmExitPending, "the next Esc still protects unsaved changes");
+        confirmExitAction(app, app.hwnd, 3);
+    }
     reset(); check(openCell(), "cell opens for Shift+Tab and Escape");
     key(app, VK_TAB); key(app, VK_TAB, 0, false, true);
     check(app.tableEditActive && app.tableEditRow == 1 && app.tableEditCol == 0, "table Tab/Shift+Tab remain cell navigation");
@@ -291,11 +361,14 @@ int runSearchInputTests() {
     app.hwnd = CreateWindowExW(0,L"STATIC",L"Find focus tests",WS_POPUP,0,0,1050,900,nullptr,nullptr,nullptr,nullptr);
     if (!app.hwnd || !initD2D(app) || !createRenderTarget(app)) return 2;
     app.width=1050; app.height=900; updateTextFormats(app);
-    app.currentFile=TINTA_FIND_FIXTURE;
+    // If Esc opens the save prompt unexpectedly, keep its answers in the test folder.
+    const auto copy = std::filesystem::absolute("find-table-focus.md");
+    std::filesystem::copy_file(TINTA_FIND_FIXTURE, copy, std::filesystem::copy_options::overwrite_existing);
+    app.currentFile = toUtf8(copy.wstring());
     Settings settings; settings.keyProfile="windows"; applyKeymap(app,settings);
     enterEditMode(app); editorReparse(app); ensureLayoutComplete(app);
     check(app.tableCellRects.size()==6 && app.codeBlocks.size()==1, "mixed fixture lays out its table and code");
-    fieldEditing(app); focusTransfers(app); staleMatches(app);
+    fieldEditing(app); touchFields(app); focusTransfers(app); staleMatches(app);
     DestroyWindow(app.hwnd); app.hwnd=nullptr; state.reset(); CoUninitialize();
     OleUninitialize();
     std::cout << "Search input: " << failures << " failures\n";

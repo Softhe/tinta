@@ -54,20 +54,24 @@ jobs:
             - Portable: download `tinta.exe` below and run it (SmartScreen may ask: "More info", then "Run anyway")
             - Optionally run `tinta.exe /register` to register Markdown, Mermaid and PlantUML files
 
-            This Softhe fork includes Tinta 4.2.0 and keeps refresh-paced middle-click autoscroll, with faster travel on long documents and support for side panel lists and Help. The portable download below includes these changes.
+            This Softhe fork includes Tinta 4.2.2 and keeps refresh-paced middle-click autoscroll, with faster travel on long documents and support for side panel lists and Help. The portable download below includes these changes.
+
+            **Adjust selections by touch, navigate long documents and read YAML properties in a table.**
 
             ### Added
-            - Open a document in its own read-only window with `tinta --read-only notes.md`. You can still search, copy and print. Suggested by @milnak (#346)
-            - Turn off **Exit with Esc** in Settings → General to keep reading after an extra Esc. Esc still dismisses panels. Suggested by @sungnix (#348)
-            - Press Ctrl+Shift+F and select **File names only** to find open tabs and Markdown files in the current folder by name. Suggested by @ldfheros (#349)
-            - Turn off **Strict line breaks** in Settings → Appearance to keep single newlines visible in reading view, print, HTML and Word. Suggested by @willtse (#351)
+            - Drag either end of a text selection with a finger, pinch to zoom documents, images and sheets, and move, resize or connect cards by touch. By @SHM-white (#359)
+            - Follow links within a document and retrace your steps with the mouse Back and Forward buttons or Alt+Left and Alt+Right. Suggested by @suhail-enosis ([discussion #338](https://github.com/oipoistar/tinta/discussions/338))
+            - Collapse heading groups or expand the entire Contents outline without folding the page. Suggested by @megayu (#363)
+            - Choose **Table** in Settings → Frontmatter to see all YAML properties, including multiline values. Suggested by @megayu (#362)
+            - Control GitHub update checks separately from general notifications in Settings → General. Store installations keep using Store updates. Thanks to @triplem-adamknight ([discussion #353](https://github.com/oipoistar/tinta/discussions/353)) and @megayu (#364)
 
             ### Changed
-            - The start page and text-only documents appear sooner because Tinta can draw them while the graphics driver starts up. (#345)
+            - Bold and italic work automatically next to Chinese, Japanese and Korean punctuation, as in `これは**「重要」**です`. Thanks to @megayu and @shinfd (#360)
+            - Swipe sideways on long, unwrapped Source lines. Tapping an editable field asks Windows to show the touch keyboard. By @SHM-white (#359)
 
             ### Fixed
-            - Numbered lists keep their displayed numbers when you paste them as plain text, even if every item starts with `1.` in the Markdown. Reported by @a86022 (#350)
-            - HTML character references such as `&emsp;` and `&#8195;` now display correctly in Markdown and HTML. They stay as typed in code. Reported and fixed by @tferi99 (#352, #354)
+            - Scroll the wheel over empty space in the tab bar to switch tabs. You can still drag the window there. Reported by @megayu (#361)
+            - The portable app appears as **Tinta** in Task Manager. Reported by @megayu (#365)
 
             ### What's included
             - Export as HTML, DOCX, or PDF, plus optional Pandoc formats

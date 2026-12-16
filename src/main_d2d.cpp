@@ -21,6 +21,7 @@
 #include <functional>
 #include <thread>
 #include "settings.h"
+#include "updates.h"
 #include "selection.h"
 #include "document.h"
 #include "d2d_init.h"
@@ -373,25 +374,6 @@ render_document:
         }
     }
 
-    // Dashed stroke is a factory object: create once, reuse every frame
-    if (!app.dashedStrokeStyle &&
-        std::any_of(
-            app.layoutConnectors.begin(), app.layoutConnectors.end(),
-            [](const App::LayoutConnector& connector) { return connector.dashed; })) {
-        D2D1_STROKE_STYLE_PROPERTIES properties = {
-            D2D1_CAP_STYLE_FLAT,
-            D2D1_CAP_STYLE_FLAT,
-            D2D1_CAP_STYLE_FLAT,
-            D2D1_LINE_JOIN_MITER,
-            10.0f,
-            D2D1_DASH_STYLE_DASH,
-            0.0f,
-        };
-        app.d2dFactory->CreateStrokeStyle(
-            properties, nullptr, 0, &app.dashedStrokeStyle);
-    }
-    ID2D1StrokeStyle* dashedStrokeStyle = app.dashedStrokeStyle;
-
     for (const auto& connector : app.layoutConnectors) {
         if (connector.bounds.bottom < viewportTop - cullMargin ||
             connector.bounds.top > viewportBottom + cullMargin ||
@@ -402,6 +384,7 @@ render_document:
         }
 
         app.brush->SetColor(connector.color);
+        auto* strokeStyle = connector.dashed ? dashedConnectorStyle(app) : nullptr;
         for (size_t i = 1; i < connector.points.size(); i++) {
             const auto& from = connector.points[i - 1];
             const auto& to = connector.points[i];
@@ -409,7 +392,7 @@ render_document:
                 D2D1::Point2F(from.x - app.scrollX, from.y - app.scrollY),
                 D2D1::Point2F(to.x - app.scrollX, to.y - app.scrollY),
                 app.brush, connector.stroke,
-                connector.dashed ? dashedStrokeStyle : nullptr);
+                strokeStyle);
             app.drawCalls++;
         }
 
@@ -620,16 +603,10 @@ render_document:
         app.drawCalls++;
     }
 
-    for (auto& run : app.layoutTextRuns) {
-        if (run.bounds.bottom < viewportTop - cullMargin ||
-            run.bounds.top > viewportBottom + cullMargin) {
-            continue;
-        }
+    drawTextInView(app, viewportTop - cullMargin, viewportBottom + cullMargin, [&](App::LayoutTextRun& run) {
         if (run.bounds.right < viewportLeft - cullMargin ||
-            run.bounds.left > viewportRight + cullMargin) {
-            continue;
-        }
-        run.rested = false;  // drawing shapes it (#340)
+            run.bounds.left > viewportRight + cullMargin) return;
+        app.noteTextDrawn(run);
         app.brush->SetColor(run.color);
         D2D1_POINT_2F drawPos = D2D1::Point2F(run.pos.x - app.scrollX, run.pos.y - app.scrollY);
         if (app.deviceContext) {
@@ -639,7 +616,7 @@ render_document:
             app.renderTarget->DrawTextLayout(drawPos, run.layout, app.brush);
         }
         app.drawCalls++;
-    }
+    });
     // A long document keeps the layouts near the window shaped and lets
     // the rest go (#340): scrolling through it does not add up
     restFarTextLayouts(app);
@@ -1127,6 +1104,8 @@ render_document:
 // Everything above the page or the sheet: prompts, chips, the tab strip,
 // overlays and dialogs, then the end of the frame
 static void renderChromeAndEnd(App& app) {
+    renderTouchHandles(app);
+
     // The source's citation list under its caret, over the page beside it
     if (app.editMode) renderEditorCompletion(app);
 
@@ -1186,26 +1165,6 @@ static bool isStorePackaged() {
     UINT32 length = 0;
     return GetCurrentPackageFullName(&length, nullptr) !=
            APPMODEL_ERROR_NO_PACKAGE;
-}
-
-static std::string todayString() {
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    char buf[16];
-    sprintf_s(buf, _countof(buf), "%04u-%02u-%02u", st.wYear, st.wMonth,
-              st.wDay);
-    return buf;
-}
-
-// "X.Y.Z" newer than the running build?
-static bool isNewerVersion(const std::string& version) {
-    int major = 0, minor = 0, patch = 0;
-    if (sscanf_s(version.c_str(), "%d.%d.%d", &major, &minor, &patch) < 2) {
-        return false;
-    }
-    if (major != TINTA_VERSION_MAJOR) return major > TINTA_VERSION_MAJOR;
-    if (minor != TINTA_VERSION_MINOR) return minor > TINTA_VERSION_MINOR;
-    return patch > TINTA_VERSION_PATCH;
 }
 
 static void updateCheckWorker(HWND hwnd) {
@@ -1309,6 +1268,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 y < (float)GetSystemMetrics(SM_CYSIZEFRAME)) {
                 return HTTOP;
             }
+            // Print preview replaces the title strip, including its window
+            // buttons. Only the resize borders above still belong to Windows (#355).
+            if (app->showPrintPreview) return HTCLIENT;
             if (appMenuButtonAt(*app, x, y)) return HTCLIENT;
             int button = captionHitTest(*app, x, y);
             if (button == 1) return HTMINBUTTON;
@@ -1349,6 +1311,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
 
         case WM_KILLFOCUS:
+            if (app) app->touch.handles = TouchTarget::None;
             if (app) touchCancel(*app, hwnd);
             if (app) autoScrollEnd(*app, hwnd);
             if (app) tabHoverCardDismiss(*app, hwnd);
@@ -1616,12 +1579,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 autoScrollPointer(*app, hwnd, POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
                 return 0;
             }
+            // Pointer motion owns its own drag. A queued mouse hover must
+            // not move a card or extend a selection under a stationary finger.
+            if (app && app->touch.active) return 0;
             if (app) handleMouseMove(*app, hwnd, lParam);
             return 0;
 
         case WM_LBUTTONDOWN:
             // A click while autoscrolling stops it and does nothing else
             if (app && autoScrollTakesPress(*app, hwnd, WM_LBUTTONUP)) return 0;
+            if (app && !app->showContextMenu && !app->editCtxOpen && !liveMenuOpen(*app) &&
+                !sheetActive(*app)) app->touch.handles = TouchTarget::None;
             if (app) touchStopFling(*app, hwnd);
             if (app) handleMouseDown(*app, hwnd, wParam, lParam);
             return 0;
@@ -1727,6 +1695,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             break;
 
         case WM_KEYDOWN:
+            if (app && app->touch.active && wParam == VK_ESCAPE) {
+                touchCancel(*app, hwnd);
+                return 1;
+            }
+            if (app) app->touch.compactMenu = false;
+            if (app && !app->touch.active) app->touch.handles = TouchTarget::None;
             if (app) touchStopFling(*app, hwnd);
             if (app) return handleKeyDown(*app, hwnd, wParam) ? 1 : 0;
             return 0;
@@ -1843,7 +1817,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (wParam == TIMER_UPDATE_CHECK && app) {
                 KillTimer(hwnd, TIMER_UPDATE_CHECK);
-                std::thread(updateCheckWorker, hwnd).detach();
+                if (beginUpdateCheck(*app)) std::thread(updateCheckWorker, hwnd).detach();
             }
             if (wParam == TIMER_DRAFT_SAVE && app) {
                 draftsSweep(*app);
@@ -1852,6 +1826,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 handleSelectScrollTimer(*app, hwnd);
             }
             if (wParam == TIMER_TOUCH_HOLD && app) touchHold(*app, hwnd);
+            if (wParam == TIMER_TOUCH_SELECTION && app) touchSelectionScroll(*app, hwnd);
             if (wParam == TIMER_TOUCH_FLING && app) touchFlingStep(*app, hwnd, touchClockMs());
             if (wParam == TIMER_AUTOSCROLL && app) autoScrollTick(*app, hwnd, touchClockMs());
             if (wParam == TIMER_EDITOR_DRAG_SCROLL && app) editorTextDragScroll(*app, hwnd);
@@ -1918,25 +1893,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_APP_UPDATE_CHECK: {
-            // Update worker finished (handler takes ownership). A failed
-            // check does not stamp the day, so it retries next launch.
+            // Always release the worker's result, even if checks were turned off.
             auto* version = (std::string*)lParam;
-            if (app && version && !version->empty()) {
-                app->updateLastCheck = todayString();
-                if (isNewerVersion(*version) &&
-                    *version != app->updateDismissedVersion) {
-                    app->updateVersion = *version;
-                    app->updateAvailable = true;
-                    wchar_t label[96];
-                    swprintf_s(label, _countof(label),
-                               tr(*app, "update.available"),
-                               toWide(*version).c_str());
-                    signalPush(*app, SIG_INFO, SIGI_UPDATE, label, L"",
-                               L"v" + toWide(*version), SIGA_OPEN_RELEASE,
-                               SIGC_DISMISS_UPDATE, false);
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                }
-            }
+            if (app && version) finishUpdateCheck(*app, *version);
             delete version;
             return 0;
         }
@@ -2028,7 +1987,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 // showWordCount, closeKeepsDrafts and printMarginMm persist
                 // when changed and stay as on disk here, like openInTabs below
                 settings.followSystemTheme = app->followSystemTheme;
-                settings.checkUpdates = app->updateCheckEnabled;
+                // checkUpdates is saved at toggle time. Preserve a change
+                // made in a different window while this one was open.
                 settings.lastUpdateCheck = app->updateLastCheck;
                 settings.dismissedUpdate = app->updateDismissedVersion;
                 settings.folderSearchEnabled = app->folderSearchEnabled;
@@ -2270,6 +2230,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     app.followSystemTheme = savedSettings.followSystemTheme;
 
     // Update check state (the timer arms after the window exists)
+    app.updatesManagedByStore = isStorePackaged();
     app.updateCheckEnabled = savedSettings.checkUpdates;
     app.updateLastCheck = savedSettings.lastUpdateCheck;
     app.updateDismissedVersion = savedSettings.dismissedUpdate;
@@ -2765,12 +2726,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
         }
     }
 
-    // Update check: portable builds only, at most once a day, and only
-    // long after startup has finished (10 s timer arms a worker thread)
-    if (app.updateCheckEnabled && !isStorePackaged() &&
-        app.updateLastCheck != todayString()) {
-        SetTimer(app.hwnd, TIMER_UPDATE_CHECK, 10000, nullptr);
-    }
+    scheduleUpdateCheck(app);
 
     // Draft autosave sweep (crash recovery), and the offer to restore
     // whatever a crashed instance left behind

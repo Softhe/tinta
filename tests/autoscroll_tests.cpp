@@ -392,10 +392,16 @@ void scenario(App& app, const char* path, int width, float scale) {
     app.editorTextDrag.armed = false;
     check(autoScrollBegin(app, app.hwnd, inEditor, ms += 500) && app.autoScroll.target == TouchTarget::Editor,
           "a middle click on the editor's text autoscrolls the editor" + where);
-    autoScrollPointer(app, app.hwnd, shifted(inEditor, 0, (int)dpi(app, 80)));
+    // Sideways panning of long Source lines belongs to touch: middle-click
+    // runs the editor down and up only, and leaves its sideways offset alone
+    check(!app.autoScroll.acrossX, "the editor autoscrolls vertically only" + where);
+    app.editorScrollX = 20.5f;
+    autoScrollPointer(app, app.hwnd, shifted(inEditor, (int)dpi(app, 80), (int)dpi(app, 80)));
     run(app, 300);
     check(app.editorScrollY > 0, "the editor runs down" + where);
+    check(app.editorScrollX == 20.5f, "the editor's sideways offset stays where it was" + where);
     autoScrollEnd(app, app.hwnd);
+    app.editorScrollX = 0;
     app.editorScrollY = 0;
     editFrame(app);
     const POINT inPreview{(LONG)(documentViewportX(app) + documentViewportWidth(app) / 2), app.height / 2};

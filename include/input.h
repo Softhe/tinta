@@ -8,8 +8,10 @@
 
 void handleMouseWheel(App& app, HWND hwnd, WPARAM wParam, LPARAM lParam);
 void handleMouseHWheel(App& app, HWND hwnd, WPARAM wParam, LPARAM lParam);
+// Wheel and pinch share the zoom limits and coalesced layout timer.
+void setDocumentZoom(App& app, float zoom);
 void handleMouseMove(App& app, HWND hwnd, LPARAM lParam);
-void handleMouseDown(App& app, HWND hwnd, WPARAM wParam, LPARAM lParam);
+void handleMouseDown(App& app, HWND hwnd, WPARAM wParam, LPARAM lParam, bool touchTap = false);
 void handleMouseUp(App& app, HWND hwnd, WPARAM wParam, LPARAM lParam);
 void cancelDocumentScrollbarDrag(App& app, HWND hwnd);
 // The document's scrollbars below the tab strip, for a page that takes the
@@ -39,6 +41,7 @@ float readingPlace(const App& app);
 // file or for a note, the start page or an untitled tab (#279)
 void persistLeavingPosition(App& app);
 // Mouse XBUTTON / Alt+arrow navigation across link jumps (viewer)
+void navRecordJump(App& app, const std::string& fromPath, float fromScroll);
 void navigateBack(App& app, HWND hwnd);
 void navigateForward(App& app, HWND hwnd);
 // First clipboard line as text (shared by the search and path inputs)

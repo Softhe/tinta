@@ -136,10 +136,15 @@ bool autoScrollBegin(App& app, HWND hwnd, POINT pt, double ms) {
         return false;
     PanelList list = PanelList::None;
     const TouchTarget target = touchTargetAt(app, pt, list);
-    // A sheet pans with the middle button held, as before
-    if (target == TouchTarget::None || target == TouchTarget::Sheet) return false;
+    // The page, the editor, a side panel list or Help. A sheet pans with the
+    // middle button held, as before; the lightbox and dialogs keep their clicks
+    if (target != TouchTarget::Document && target != TouchTarget::Editor && target != TouchTarget::List &&
+        target != TouchTarget::Help)
+        return false;
     float maxX = 0, maxY = 0;
     touchScrollRange(app, target, list, maxX, maxY);
+    // Source horizontal panning belongs to touch; middle-click stays vertical there
+    if (target == TouchTarget::Editor) maxX = 0.0f;
     if (maxX <= 0 && maxY <= 0) return false;  // nothing to scroll
     touchStopFling(app, hwnd);
     // Drop link and tab hover while the pointer is steering.

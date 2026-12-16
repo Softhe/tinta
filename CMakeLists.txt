@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(tinta VERSION 4.2.0 LANGUAGES C CXX)
+project(tinta VERSION 4.2.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,7 +60,7 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# MD4C markdown parser: fetched, then built here from a copy with one rule
+# MD4C markdown parser: fetched, then built here from a copy with two rules
 # changed (below). Its own CMakeLists is left out: no CMakeLists in the
 # subdirectory named means fetched and not added.
 include(FetchContent)
@@ -87,6 +87,22 @@ endif()
 string(REPLACE "${MD4C_CLOSER}"
     "if(tmp < line->end  &&  !ISUNICODEWHITESPACE(tmp)  &&  !ISUNICODEPUNCT(tmp)  &&  (ISDIGIT(tmp)  ||  off == line->beg  ||  ISUNICODEWHITESPACEBEFORE(off)))"
     MD4C_SOURCE "${MD4C_SOURCE}")
+# CJK-aware emphasis (#360). Keep md4c's normal pairing and
+# whitespace rules. Only ambiguous asterisk runs need the extra check.
+set(MD4C_MARKS "static int\nmd_collect_marks(")
+set(MD4C_EMPH_CLOSE "if(left_level > 0  &&  left_level >= right_level)")
+string(FIND "${MD4C_SOURCE}" "${MD4C_MARKS}" MD4C_MARKS_AT)
+string(FIND "${MD4C_SOURCE}" "${MD4C_EMPH_CLOSE}" MD4C_EMPH_AT)
+if(MD4C_MARKS_AT EQUAL -1 OR MD4C_EMPH_AT EQUAL -1)
+    message(FATAL_ERROR "md4c emphasis delimiter analysis changed")
+endif()
+string(REPLACE "${MD4C_MARKS}" "#include \"md4c_emphasis.h\"\n\n${MD4C_MARKS}"
+    MD4C_SOURCE "${MD4C_SOURCE}")
+set(MD4C_EMPH_EXTRA [=[if(ch == _T('*') && left_level && right_level && left_level != right_level &&
+                       tinta_cjk_boundary(ctx, line->beg, off, tmp, line->end))
+                        left_level = right_level = 2;]=])
+string(REPLACE "${MD4C_EMPH_CLOSE}" "${MD4C_EMPH_EXTRA}\n                    ${MD4C_EMPH_CLOSE}"
+    MD4C_SOURCE "${MD4C_SOURCE}")
 set(MD4C_COPY "${CMAKE_CURRENT_BINARY_DIR}/md4c-tinta/md4c.c")
 set(MD4C_WRITTEN "")
 if(EXISTS "${MD4C_COPY}")
@@ -98,7 +114,7 @@ endif()
 # entity.c is md4c's HTML5 table of named character references (&emsp;
 # &copy; &rarr; ...), which markdown.cpp decodes with (#352)
 add_library(md4c STATIC "${MD4C_COPY}" "${md4c_SOURCE_DIR}/src/entity.c")
-target_include_directories(md4c PUBLIC "${md4c_SOURCE_DIR}/src")
+target_include_directories(md4c PRIVATE src PUBLIC "${md4c_SOURCE_DIR}/src")
 target_compile_definitions(md4c PRIVATE MD4C_USE_UTF8)
 # The warning level md4c builds itself at, plus aggressive Release inlining
 target_compile_options(md4c PRIVATE
@@ -144,6 +160,7 @@ set(SOURCES
     src/markdown.cpp src/footnotes.cpp
     ${THEME_SOURCES}
     src/settings.cpp
+    src/updates.cpp
     src/keymap.cpp
     src/config_dir.cpp
     src/signals.cpp
@@ -165,6 +182,7 @@ set(SOURCES
     src/context_menu.cpp
     src/input.cpp
     src/touch.cpp
+    src/touch_selection.cpp
     src/autoscroll.cpp
     src/editor.cpp
     src/mermaid.cpp
@@ -230,7 +248,7 @@ if(MSVC)
         src/tableedit.cpp src/search.cpp src/search_input.cpp src/search_panel.cpp
         src/image_loader.cpp src/file_utils.cpp src/overlays.cpp
         src/frontmatter_ui.cpp src/sidepanels.cpp src/context_menu.cpp
-        src/input.cpp src/touch.cpp src/autoscroll.cpp
+        src/input.cpp src/touch.cpp src/touch_selection.cpp src/autoscroll.cpp
         src/mermaid.cpp src/mermaid_ext.cpp src/mermaid_seq.cpp src/mermaid_pie.cpp
         src/mermaid_uml.cpp src/mermaid_git.cpp src/mermaid_gantt.cpp
         src/mermaid_charts.cpp src/mermaid_narrative.cpp src/mermaid_grid.cpp
@@ -384,6 +402,7 @@ target_link_libraries(tinta PRIVATE
     urlmon
     ole32
     imm32
+    runtimeobject
     d3d11
     dwmapi
     dxgi
