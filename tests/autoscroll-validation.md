@@ -386,3 +386,29 @@ upstream implementation, as in the 4.2.0 port.
   headings, lists, emphasis, links, the quote, code and the table.
 - Frame pacing on high-refresh monitors and a physical mouse were not
   tested in this run.
+
+## Tinta 4.3.0 port validation
+
+The Windows x64 Release build merges upstream Tinta v4.3.0 at `00ddea7`
+into the 4.2.2 port, configured with the release workflow's CMake options.
+The autoscroll code is unchanged.
+
+- Release CTest passed 96 of 97 tests, including `middle_click_autoscroll`,
+  `touch_gestures` and `search_input_focus`. The `inline_code_theme` English
+  font-family label check failed, as recorded for the earlier ports.
+- A real read-only window with isolated settings, driven by posted
+  messages, scrolled and captured the mouse on a middle click, showed the
+  mark, and released the mouse on Esc while staying open. With
+  `middleClickScroll=0` it did not capture the mouse. The fixture was
+  unchanged.
+- In the same window, Find's `.*` button switched to regular expressions
+  and `far[a-z]+r` found and highlighted its one match in the fixture.
+- Opening Find with a posted F key left an `f` in the field. Upstream's
+  released 4.3.0 executable did the same. Not checked with a keyboard.
+- The mixed fixture exported to HTML and DOCX. The HTML kept headings,
+  the table, quotes, code and bold text; the DOCX was not opened.
+- PDF export produced an empty file, in upstream's 4.3.0 executable too:
+  the print spooler was stopped on this machine. Printing was not tested.
+- The workflow's AVX check needs Python and was not run here. Frame pacing
+  on high-refresh monitors, touch hardware, narrow widths and a physical
+  mouse were not tested in this run.

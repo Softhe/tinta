@@ -1858,6 +1858,10 @@ struct App {
     bool showSearch = false;
     float searchAnimation = 0.0f;
     std::wstring searchQuery;
+    bool searchRegexMode = false;
+    bool searchReplaceInvalid = false;
+    std::shared_ptr<const class SearchRegex> searchRegex;
+    D2D1_RECT_F searchRegexButton{};
     int searchCurrentIndex = 0;
     bool searchActive = false;
     struct SearchField {
@@ -1866,10 +1870,19 @@ struct App {
         D2D1_RECT_F textRect{}, hitRect{};
     };
     SearchField searchFields[2];
+    // The original half-open range stays independent of the current match.
+    // Even an emptied range must not silently become the whole file (#366).
+    struct SearchScope {
+        size_t start = 0, end = 0;
+        bool enabled = false;
+        bool available() const { return enabled || start < end; }
+    } searchScope;
+    D2D1_RECT_F searchScopeButton{};
     int searchSelectingField = -1;
     // The word the bar was closed with and the match it was on, for F3
     // with the bar closed (#335)
     struct SearchMemory {
+        bool regex = false;
         std::wstring query;
         bool hasPos = false;
         size_t pos = 0;     // the match's start in the text searched
