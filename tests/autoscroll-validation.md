@@ -331,3 +331,84 @@ nothing open closes the window, so the driver no longer presses one.
   light theme, Source/preview, Live, Contents, file browser, Help, a tab's
   middle-click close and a sheet's pan. The harness covers each target's
   logic, but not through the window procedure.
+
+## Tinta 4.2.0 port validation
+
+The Windows x64 Release build uses upstream Tinta v4.2.0 at `3dca41e` and
+the Softhe fork's refresh-paced middle-click autoscroll. The upstream
+`middleClickScroll` setting controls the fork's implementation.
+
+- The native auto-scroll tests passed with the mixed Markdown fixture at
+  1050 and 650 DIP, at 100% and 150% scaling, in Paper and Midnight.
+  Inspected the rendered marks at both widths in both themes. They showed
+  two arrows on the normal page, four on the narrow page with horizontal
+  overflow, and an accent arrow for the direction of motion.
+- Exercised reading, Source, Live, the split preview, Contents and Help in
+  the native tests. The checks cover vertical and horizontal movement,
+  held and latched scrolling, Esc, the speed curve and the frame message
+  lifecycle.
+- Ran the portable app in real read-only windows with posted middle-button
+  and Escape messages. The enabled setting captured the mouse on a middle
+  click and released it on Escape while the window stayed open. The
+  disabled setting left capture alone. The fixture copies were unchanged.
+- Exported the mixed fixture to HTML and DOCX and checked the document
+  structure. The native print harness rendered 15 pages. Inspected the
+  opening and closing pages for headings, lists, emphasis, links, quotes,
+  code and the wide table.
+- Release CTest passed 96 of 97 tests. The English font-family label
+  assertion in `inline_code_theme` also failed in a separate build of
+  upstream v4.2.0 on this machine.
+- Actual frame cadence on high-refresh monitors and physical mouse
+  interaction were outside this run. Rendered frames and exports are
+  under the ignored `build/` directory.
+
+## Tinta 4.2.2 port validation
+
+The Windows x64 Release build merges upstream Tinta v4.2.2 at `8ce8ff1`
+into the 4.2.0 port. The fork's refresh-paced autoscroll replaces the
+upstream implementation, as in the 4.2.0 port.
+
+- Upstream 4.2.2 makes middle-click autoscroll in Source vertical only,
+  because touch now pans long Source lines sideways. The fork follows this.
+  A new native check confirms that the editor scrolls down while its
+  horizontal offset stays the same during a diagonal pointer move.
+- Upstream added touch targets such as the lightbox, Settings, Properties
+  and the theme editor lists. Autoscroll starts only on the page, the
+  editor, a side panel list or Help, as before.
+- Release CTest passed 96 of 97 tests, including `middle_click_autoscroll`.
+  The `inline_code_theme` English font-family label check failed on this
+  machine with upstream v4.2.0 too.
+- A real read-only window, driven by posted messages, captured the mouse
+  on a middle click and released it on Esc while staying open. With
+  `middleClickScroll=0`, a 650-pixel-wide window in the Midnight theme
+  did not capture the mouse. The fixture was unchanged.
+- The mixed fixture rendered 15 print pages. HTML and DOCX exports kept
+  headings, lists, emphasis, links, the quote, code and the table.
+- Frame pacing on high-refresh monitors and a physical mouse were not
+  tested in this run.
+
+## Tinta 4.3.0 port validation
+
+The Windows x64 Release build merges upstream Tinta v4.3.0 at `00ddea7`
+into the 4.2.2 port, configured with the release workflow's CMake options.
+The autoscroll code is unchanged.
+
+- Release CTest passed 96 of 97 tests, including `middle_click_autoscroll`,
+  `touch_gestures` and `search_input_focus`. The `inline_code_theme` English
+  font-family label check failed, as recorded for the earlier ports.
+- A real read-only window with isolated settings, driven by posted
+  messages, scrolled and captured the mouse on a middle click, showed the
+  mark, and released the mouse on Esc while staying open. With
+  `middleClickScroll=0` it did not capture the mouse. The fixture was
+  unchanged.
+- In the same window, Find's `.*` button switched to regular expressions
+  and `far[a-z]+r` found and highlighted its one match in the fixture.
+- Opening Find with a posted F key left an `f` in the field. Upstream's
+  released 4.3.0 executable did the same. Not checked with a keyboard.
+- The mixed fixture exported to HTML and DOCX. The HTML kept headings,
+  the table, quotes, code and bold text; the DOCX was not opened.
+- PDF export produced an empty file, in upstream's 4.3.0 executable too:
+  the print spooler was stopped on this machine. Printing was not tested.
+- The workflow's AVX check needs Python and was not run here. Frame pacing
+  on high-refresh monitors, touch hardware, narrow widths and a physical
+  mouse were not tested in this run.

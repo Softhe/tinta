@@ -18,7 +18,9 @@ permissions:
 jobs:
   build:
     if: github.event_name == 'push'
-    runs-on: windows-latest
+    # The 14.52 release binary used AVX in ordinary x64 code (#367).
+    # Keep whole-program optimization on the tested VS 2022 toolchain.
+    runs-on: windows-2022
 
     steps:
       - name: Checkout code
@@ -27,13 +29,21 @@ jobs:
       # /MP compiles a target's files on all the runner's cores, and
       # --parallel builds the targets side by side
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: >
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+          -DTINTA_ARCH=SSE2 "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/INCREMENTAL:NO /MAP"
         env:
           CFLAGS: /MP
           CXXFLAGS: /MP
 
       - name: Build
         run: cmake --build build --config Release --parallel
+
+      - name: Check the x64 release executable for the AVX regression
+        run: |
+          python -B tests/test_release_cpu.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/check_release_cpu.py build
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
@@ -54,14 +64,22 @@ jobs:
             - Portable: download `tinta.exe` below and run it (SmartScreen may ask: "More info", then "Run anyway")
             - Optionally run `tinta.exe /register` to register Markdown, Mermaid and PlantUML files
 
-            A release of the [Softhe/tinta](https://github.com/Softhe/tinta) fork: the original project's 4.1.1 with the fork's middle-click autoscroll. The Microsoft Store and winget versions are the original project's and do not include the fork's changes. For autoscroll, see the fork's [v4.0.3](https://github.com/Softhe/tinta/releases/tag/v4.0.3), [v4.0.4](https://github.com/Softhe/tinta/releases/tag/v4.0.4) and [v4.0.5](https://github.com/Softhe/tinta/releases/tag/v4.0.5) notes.
+            This Softhe fork includes Tinta 4.3.0 and keeps refresh-paced middle-click autoscroll, with faster travel on long documents and support for side panel lists and Help. The portable download below includes these changes.
+
+            **Find patterns across your notes and replace text in a selection or the whole document.**
+
+            ### Added
+            - Click `.*` or press `Ctrl+R` in Find or Replace to use regular expressions. Search the current document, other tabs, a folder or file names. In Replace, use `$1` through `$9` to reuse captured text. One undo restores every change from a regex Replace All.
+            - Select text before opening Find or Replace to work within that selection. Clear **Selection** to search the whole document. Suggested by @a86022 (#366)
 
             ### Changed
-            - Takes in the original project's [4.0.3](https://github.com/oipoistar/tinta/releases/tag/v4.0.3), [4.1.0](https://github.com/oipoistar/tinta/releases/tag/v4.1.0) and [4.1.1](https://github.com/oipoistar/tinta/releases/tag/v4.1.1), which the fork's earlier releases did not have: a link that opens a program, a script or another app asks first; sections fold; citations, papers and CSS themes; the ten built-in themes redesigned; Ctrl+Shift+T reopens closed tabs; Markdown files can open in Live or Source; and many fixes, among them crashes and lost text in Replace, review notes and the print preview. See those notes for the full lists
-            - Middle-click autoscroll is unchanged and works with all of it
+            - Ordinary searches are faster on long documents. Find still starts in literal mode, and F3 recalls the last search and its mode.
+            - Building from source now requires Visual Studio 2022 and CMake 3.22 or later. RE2 and Abseil are included in the portable executable.
 
-            ### Security
-            - A front matter's `bibliography:` or `csl:` on another computer's share is read only for a document from that same server, as images and links are; in the original's 4.1.0 and 4.1.1 any document could make Tinta read one, signing in to the share with your Windows credentials
+            ### Fixed
+            - Scroll the preview in both directions when the Markdown source fits on screen. Reported by @moleculemove (#369)
+            - Open files again on older x64 processors without AVX. Reported by @2mrowman (#367)
+            - Clicking a link no longer starts a text selection when the pointer moves. Reported by @kierenj (#368)
 
             ### What's included
             - Export as HTML, DOCX, or PDF, plus optional Pandoc formats

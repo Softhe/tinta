@@ -751,7 +751,7 @@ void drawImageCard(App& app, SheetDoc& doc, SheetCard& c, const D2D1_RECT_F& r, 
         if (images.size() > 64) images.clear();
         ComPtr<ID2D1Bitmap> bitmap;
         DecodedImage decoded;
-        if (app.wicFactory && SUCCEEDED(decodeImageFile(app.wicFactory, c.path.c_str(), 2048, decoded)) &&
+        if (ensureWic(app) && SUCCEEDED(decodeImageFile(app.wicFactory, c.path.c_str(), 2048, decoded)) &&
             decoded.width && decoded.height) {
             D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -946,7 +946,7 @@ void drawCard(App& app, SheetDoc& doc, const Node& n, const Palette& p, float fa
         for (Side side : {Side::Top, Side::Right, Side::Bottom, Side::Left}) {
             D2D1_POINT_2F q = sidePoint(box, side);
             D2D1_POINT_2F sq = toScreen(app, doc, q.x, q.y);
-            float rr = dpi(app, 5.0f);
+            float rr = dpi(app, doc.touchTools && selected ? 8.0f : 5.0f);
             app.brush->SetColor(p.surface);
             app.renderTarget->FillEllipse(D2D1::Ellipse(sq, rr, rr), app.brush);
             app.brush->SetColor(alpha(p.accent, 0.9f));
@@ -955,7 +955,7 @@ void drawCard(App& app, SheetDoc& doc, const Node& n, const Palette& p, float fa
     }
     // Resize corner of a single selected card
     if (selected && doc.selected.size() == 1 && !editing && s > 0.15f && !doc.presenting) {
-        float k = dpi(app, 7.0f);
+        float k = dpi(app, doc.touchTools ? 15.0f : 7.0f);
         D2D1_RECT_F knob = D2D1::RectF(r.right - k * 0.5f, r.bottom - k * 0.5f, r.right + k * 0.5f, r.bottom + k * 0.5f);
         fillRound(app, knob, dpi(app, 2.0f), p.surface);
         strokeRound(app, knob, dpi(app, 2.0f), p.accent, dpi(app, 1.5f));
@@ -2004,7 +2004,7 @@ void renderSheet(App& app) {
     }
     drawPeek(app, doc, p);
     if (doc.readOnly) {
-        std::wstring text = tr(app, "sheet.read_only");
+        std::wstring text = tr(app, doc.loadError.empty() ? "sheet.read_only_short" : "sheet.read_only");
         IDWriteTextLayout* l = makeLayout(app, text, textFormat(app, uiFace(), dpi(app, 12.5f), DWRITE_FONT_WEIGHT_NORMAL), v.right - v.left - dpi(app, 80.0f), 200);
         DWRITE_TEXT_METRICS m = metrics(l);
         float cx = (v.left + v.right) * 0.5f;

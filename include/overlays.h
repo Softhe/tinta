@@ -16,6 +16,7 @@ void renderThemeChooser(App& app);
 int themeChooserRows();
 // The wheel over the theme chooser: scrolls its columns by a card
 bool themeChooserWheel(App& app, float notches);
+void themeChooserScrollTo(App& app, float y);
 void themeChooserCell(int themeIndex, int& col, int& row);
 void renderHelpOverlay(App& app);
 D2D1_RECT_F helpPanelRect(const App& app);
@@ -28,7 +29,7 @@ enum SettingsAction {
     SET_NONE = 0,
     SET_SECTION_GENERAL, SET_SECTION_APPEARANCE, SET_SECTION_EDITOR, SET_SECTION_FRONTMATTER,
     SET_TOGGLE_FOLLOW, SET_TOGGLE_FOLDERSEARCH, SET_TOGGLE_BROWSEFOCUS,
-    SET_TOGGLE_OPENTABS, SET_TOGGLE_REOPENTABS, SET_TOGGLE_KEEPDELETED, SET_TOGGLE_HEADRULES, SET_TOGGLE_NOTIFICATIONS,
+    SET_TOGGLE_OPENTABS, SET_TOGGLE_REOPENTABS, SET_TOGGLE_KEEPDELETED, SET_TOGGLE_HEADRULES, SET_TOGGLE_WRAPCODE, SET_TOGGLE_NOTIFICATIONS,
     SET_TOGGLE_WRAP, SET_TOGGLE_PREVIEW, SET_TOGGLE_ASSISTS, SET_TOGGLE_HIGHLIGHT,
     SET_TOGGLE_WORDCOUNT, SET_TOGGLE_CLOSE_DRAFTS,
     SET_LOCATE_PANDOC,
@@ -38,6 +39,7 @@ enum SettingsAction {
     SET_OPEN_INI, SET_OPEN_THEMES_INI,
     SET_TOC_LEFT, SET_TOC_RIGHT,
     SET_FOLD_OFF, SET_FOLD_ON, SET_FOLD_FOLDED,  // folding sections (#316)
+    SET_TOGGLE_ESCAPE_EXIT, SET_TOGGLE_UPDATES, SET_TOGGLE_STRICT_BREAKS,
     SET_OPEN_READING, SET_OPEN_LIVE, SET_OPEN_SOURCE,  // the view files open in (#322)
     SET_LANG_DROPDOWN, SET_OPEN_LANGS_INI,
     SET_KEYS_DROPDOWN, SET_EDIT_KEYS,
@@ -54,6 +56,9 @@ enum SettingsAction {
 float tocPanelX(const App& app, float panelWidth);
 // Heading index under a point in the floating Contents card, or -1 -
 // clicks hit-test their own coordinates (#114 pattern)
+bool tocGroupAt(const App& app, size_t index);
+bool tocToggleAt(App& app, int index, float x);
+void tocSetAll(App& app, bool collapse);
 int tocItemIndexAt(App& app, float x, float y);
 // The row viewport and indentation are shared with wheel handling and tests.
 D2D1_RECT_F tocListRect(const App& app);
@@ -89,6 +94,7 @@ D2D1_RECT_F settingsCloseButtonRect(const App& app);
 // The wheel over the dialog: scrolls a page taller than its room. False on
 // the front matter page, which scrolls its own list.
 bool settingsWheel(App& app, float notches);
+void settingsScrollTo(App& app, float y);
 
 // Theme editor ("+ New" in settings). Font-list entries encode their
 // absolute family index as TE_FONT_BASE + i; everything else stays < 100.

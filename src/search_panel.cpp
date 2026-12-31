@@ -1,3 +1,4 @@
+#include "regex_search.h"
 // Search results panel (#246). Ctrl+Shift+F opens the search bar with
 // every match of its query listed in the Contents slot, so a long document
 // can be read through its hits instead of stepping one match at a time.
@@ -62,8 +63,8 @@ bool matchPlaced(const App::SearchMatch& m) {
            m.highlightRect.bottom > m.highlightRect.top;
 }
 
-// The panel's frame: header with the title and the close cross, two scope
-// rows (other open tabs, this folder), the list, the footer
+// The panel's frame: header with the title and the close cross, three options
+// (other open tabs, this folder, file names only), the list, the footer
 D2D1_RECT_F cardRect(const App& app) {
     float width = tocPanelWidth(app);
     float x = tocPanelX(app, width);
@@ -137,7 +138,7 @@ std::wstring snippetAround(const std::wstring& text, size_t pos, size_t length,
     if (lineEnd == std::wstring::npos) lineEnd = text.size();
     size_t from = pos > lineStart + 28 ? pos - 24 : lineStart;
     if (from > lineStart && from < text.size() && IS_LOW_SURROGATE(text[from])) from++;
-    size_t to = std::min(lineEnd, pos + length + 120);
+    size_t to = std::min(lineEnd, pos + std::min<size_t>(length, 160) + 120);
     std::wstring out;
     if (from > lineStart) out += wchar_t(0x2026);
     size_t lead = out.size();
@@ -315,9 +316,9 @@ void rescanOtherFiles(App& app) {
 
 D2D1_RECT_F searchPanelListRect(const App& app) {
     D2D1_RECT_F card = cardRect(app);
-    return D2D1::RectF(card.left + dpi(app, 6.0f), card.top + dpi(app, 96.0f),
+    return D2D1::RectF(card.left + dpi(app, 6.0f), card.top + dpi(app, 120.0f),
                        card.right - dpi(app, 6.0f),
-                       std::max(card.top + dpi(app, 96.0f),
+                       std::max(card.top + dpi(app, 120.0f),
                                 card.bottom - dpi(app, 26.0f)));
 }
 
@@ -342,12 +343,16 @@ std::vector<SearchPanelRow> searchPanelRows(const App& app) {
         y += row.height;
         rows.push_back(row);
     };
+    if (app.searchRegex && !app.searchRegex->valid()) {
+        push(SPR_NOTE, -1, -1, tr(app, "search.invalid_regex"));
+        return rows;
+    }
     if (app.searchQuery.empty()) {
         push(SPR_NOTE, -1, -1, tr(app, "search.results.type"));
         return rows;
     }
-    push(SPR_DOCUMENT, -1, -1);
-    if (app.searchMatches.empty()) {
+    if (!app.searchNamesOnly) push(SPR_DOCUMENT, -1, -1);
+    if (app.searchNamesOnly ? !app.folderSearchPending && app.folderResults.empty() : app.searchMatches.empty()) {
         push(SPR_NOTE, -1, -1, tr(app, "search.no_matches"));
     }
     // Headings and matches both run in document order: walk them together
@@ -404,9 +409,12 @@ void openSearchPanel(App& app) {
     app.showSearchPanel = true;
     app.searchPanelScroll = 0.0f;
     app.searchPanelFollow = -1;
-    // The document's matches are there already; the other files follow
-    clearFolderSearch(app);
-    startFolderSearchScan(app);
+    // A name filter replaces any hits left over from Ctrl+F.
+    // An explicit search across tabs and folders leaves the selection.
+    if (app.searchNamesOnly || app.searchScope.available()) {
+        app.searchScope = {};
+        performSearch(app);
+    } else rescanOtherFiles(app);
     InvalidateRect(app.hwnd, nullptr, FALSE);
 }
 
@@ -422,6 +430,8 @@ void closeSearchPanel(App& app) {
     if (!app.showSearchPanel) return;
     app.showSearchPanel = false;
     clearFolderSearch(app);
+    // Closing just the panel leaves a normal in-document Find bar.
+    if (app.searchNamesOnly && app.showSearch && !app.editMode) performSearch(app);
     if (app.searchPanelRestoreToc && !app.editMode) {
         app.showToc = true;
         app.tocAnimation = 1.0f;
@@ -487,7 +497,7 @@ void searchPanelOpenFile(App& app, HWND hwnd, int file, int match) {
     tabOpenPath(app, hwnd, toUtf8(result.fullPath), true);
     app.openModeHeld = false;
     if (app.showSearch && !app.editMode) {
-        searchPanelLandOnLine(app, line);
+        if (!app.searchNamesOnly) searchPanelLandOnLine(app, line);
         app.searchPanelScroll = 0.0f;
         app.searchPanelFollow = -1;  // bring the landed match's row in view
     }
@@ -515,6 +525,11 @@ bool searchPanelMouseDown(App& app, HWND hwnd, float x, float y) {
         app.folderSearchEnabled = !app.folderSearchEnabled;
         persistSearchScopes(app);
         rescanOtherFiles(app);
+    } else if (inside(scopeRect(app, 2), x, y)) {
+        app.searchNamesOnly = !app.searchNamesOnly;
+        app.searchPanelScroll = 0.0f;
+        persistSearchScopes(app);
+        performSearch(app);
     } else {
         std::vector<SearchPanelRow> rows = searchPanelRows(app);
         int index = rowAt(app, rows, x, y);
@@ -562,7 +577,7 @@ bool searchPanelSetCursor(App& app, float x, float y) {
     }
     if (!app.showSearchPanel || !inside(cardRect(app), x, y)) return false;
     bool hand = inside(closeRect(app), x, y) || inside(scopeRect(app, 0), x, y) ||
-                inside(scopeRect(app, 1), x, y);
+                inside(scopeRect(app, 1), x, y) || inside(scopeRect(app, 2), x, y);
     if (!hand) {
         std::vector<SearchPanelRow> rows = searchPanelRows(app);
         int index = rowAt(app, rows, x, y);
@@ -629,9 +644,9 @@ void renderSearchPanel(App& app) {
         app.brush);
 
     // Scope: other open tabs and the document's folder join the search
-    const bool scopes[2] = {app.tabSearchEnabled, app.folderSearchEnabled};
-    const char* scopeKeys[2] = {"search.results.tabs", "search.results.folder"};
-    for (int scope = 0; scope < 2; scope++) {
+    const bool scopes[] = {app.tabSearchEnabled, app.folderSearchEnabled, app.searchNamesOnly};
+    const char* scopeKeys[] = {"search.results.tabs", "search.results.folder", "search.results.names"};
+    for (int scope = 0; scope < 3; scope++) {
         D2D1_RECT_F r = scopeRect(app, scope);
         if (inside(r, mx, my)) {
             D2D1_COLOR_F hover = text;
@@ -649,8 +664,8 @@ void renderSearchPanel(App& app) {
     }
     app.brush->SetColor(divider);
     app.renderTarget->FillRectangle(
-        D2D1::RectF(card.left + pad, card.top + dpi(app, 91.0f), card.right - pad,
-                    card.top + dpi(app, 92.0f)),
+        D2D1::RectF(card.left + pad, card.top + dpi(app, 115.0f), card.right - pad,
+                    card.top + dpi(app, 116.0f)),
         app.brush);
 
     // The list
@@ -741,7 +756,7 @@ void renderSearchPanel(App& app) {
             case SPR_FILE: {
                 if (row.file < 0 || row.file >= (int)app.folderResults.size()) break;
                 const App::FolderFileResult& file = app.folderResults[row.file];
-                float end = drawCount(app, file.totalMatches, right, cy, anim);
+                float end = app.searchNamesOnly ? right : drawCount(app, file.totalMatches, right, cy, anim);
                 // A tab from elsewhere names its folder after the file
                 std::wstring where;
                 size_t sep = file.fullPath.find_last_of(L"\\/");
@@ -813,7 +828,7 @@ void renderSearchPanel(App& app) {
         D2D1_COLOR_F hint = text;
         hint.a = 0.48f * anim;
         app.brush->SetColor(hint);
-        panelFooterText(app, tr(app, "search.results.hint"),
+        panelFooterText(app, tr(app, app.searchNamesOnly ? "search.results.open" : "search.results.hint"),
                         D2D1::RectF(card.left + pad, footTop + dpi(app, 7.0f),
                                     card.right - pad - keyW, card.bottom));
     }

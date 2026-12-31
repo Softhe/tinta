@@ -131,15 +131,25 @@ bool autoScrollActive(const App& app) { return app.autoScroll.active; }
 bool autoScrollBegin(App& app, HWND hwnd, POINT pt, double ms) {
     auto& a = app.autoScroll;
     // Not in the middle of a selection or text drag, on the page or in the editor
-    if (a.active || app.selecting || app.editorSelecting || app.editorTextDrag.armed || app.touch.active)
+    if (!app.middleClickScroll || a.active || app.selecting || app.editorSelecting ||
+        app.editorTextDrag.armed || app.touch.active)
         return false;
     PanelList list = PanelList::None;
     const TouchTarget target = touchTargetAt(app, pt, list);
-    // A sheet pans with the middle button held, as before
-    if (target == TouchTarget::None || target == TouchTarget::Sheet) return false;
+    // The page, the editor, a side panel list or Help. A sheet pans with the
+    // middle button held, as before; the lightbox and dialogs keep their clicks
+    if (target != TouchTarget::Document && target != TouchTarget::Editor && target != TouchTarget::List &&
+        target != TouchTarget::Help)
+        return false;
     float maxX = 0, maxY = 0;
     touchScrollRange(app, target, list, maxX, maxY);
+    // Source horizontal panning belongs to touch; middle-click stays vertical there
+    if (target == TouchTarget::Editor) maxX = 0.0f;
     if (maxX <= 0 && maxY <= 0) return false;  // nothing to scroll
+    touchStopFling(app, hwnd);
+    // Drop link and tab hover while the pointer is steering.
+    handleMouseMove(app, hwnd, MAKELPARAM(-1, -1));
+    app.mouseX = app.mouseY = -1;
     a = App::AutoScroll{};
     a.active = a.held = true;
     a.target = target;

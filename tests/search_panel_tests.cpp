@@ -1,6 +1,7 @@
 #include "search_panel.h"
 #include "d2d_init.h"
 #include "editor.h"
+#include "frame_preview.h"
 #include "i18n.h"
 #include "input.h"
 #include "keystroke.h"
@@ -216,6 +217,23 @@ int runSearchPanelTests() {
               "+N more only where matches were left out");
     }
 
+    app.searchRegexMode = true;
+    app.searchQuery = L"^needle (?:one|two)$";
+    performSearch(app);
+    check(scanOtherFiles(app), "regex folder scan finished");
+    const int regexFile = fileIndex(app, L"bravo.md");
+    check(regexFile >= 0 && app.folderResults[regexFile].totalMatches == 2 &&
+          app.folderResults[regexFile].matches.front().matchLen == 10,
+          "folder regex respects CRLF line boundaries and actual match lengths");
+    app.searchQuery = L"[";
+    performSearch(app);
+    check(!app.folderSearchPending && app.folderResults.empty() && app.searchMatches.empty(),
+          "invalid pattern clears previous rows and cancels pending scans");
+    app.searchRegexMode = false;
+    app.searchQuery = L"needle";
+    performSearch(app);
+    check(scanOtherFiles(app), "literal results return after regex");
+
     // Layout: the panel docks in the Contents slot and the bar keeps clear
     for (int theme : {0, 5}) {
         applyTheme(app, theme);
@@ -361,6 +379,65 @@ int runSearchPanelTests() {
               loadSettings().folderSearchEnabled,
           "both scopes switch back on");
     check(scanOtherFiles(app) && app.folderResults.size() == 4, "and the other files return");
+
+    // File names are a filter, independent of the content scan's size,
+    // directory and match limits. No match in the active page leaks through.
+    const float namesY = chromeTopHeight(app) + dpi(app, 100.0f);
+    for (int i = 0; i < 410; ++i)
+        std::ofstream(docs / ("Needle-" + std::to_string(i) + ".md")) << "unrelated";
+    std::ofstream(docs / "NEEDLE.markdown") << std::string(1024 * 1024 + 5, 'x');
+    click(app, scopeX, namesY);
+    check(app.searchNamesOnly && loadSettings().searchNamesOnly && scanOtherFiles(app),
+          "the names switch persists and starts a scan");
+    check(app.searchMatches.empty() && app.folderResults.size() == 412 && fileIndex(app, L"Needle guide.md") >= 0 &&
+              fileIndex(app, L"NEEDLE.markdown") >= 0 && fileIndex(app, L"alpha.md") < 0,
+          "only matching names, including large and later files");
+    rows = searchPanelRows(app);
+    check(!findRow(rows, SPR_DOCUMENT, -1) && !findRow(rows, SPR_FILE_MATCH, 0, 0) &&
+              findRow(rows, SPR_FILE, -1, 0), "files with no snippets or in-document matches");
+    paint(app);
+    for (int w : {650, 1050}) {
+        app.width = w;
+        applyTheme(app, w == 650 ? 5 : 0);
+        layoutDocument(app);
+        check(saveFramePreview(app, dir / ("names-" + std::to_string(w) + ".png"), [&] {
+            renderSearchOverlay(app);
+            renderSearchPanel(app);
+        }), "file names panel draws beside the page");
+    }
+    closeSearchPanel(app);
+    check(app.showSearch && app.searchMatches.size() == 50, "Ctrl+F is a text search again");
+    openSearchPanel(app);
+    app.tocAnimation = 1.0f;  // the panel has slid back into place before the click
+    app.searchRegexMode = true;
+    app.searchQuery = L"^not.s\\.md$";
+    performSearch(app);
+    check(scanOtherFiles(app) && fileIndex(app, L"notes.md") == 0 && app.folderResults.size() == 1,
+          "regex matches just the filename with Names enabled");
+    app.searchRegexMode = false;
+    app.searchQuery = L"NOTES";
+    performSearch(app);
+    check(scanOtherFiles(app) && fileIndex(app, L"notes.md") == 0 && app.folderResults.size() == 1,
+          "an open tab in another folder by name");
+    check(rowPoint(app, SPR_FILE, -1, 0, x, y), "the filename has a clickable row");
+    click(app, x, y);
+    check(app.activeTab == 1 && app.searchMatches.empty(), "a filename opens its tab without a text search");
+    tabActivate(app, app.hwnd, 0);
+    app.searchQuery = L"notes.md";
+    performSearch(app);
+    check(scanOtherFiles(app), "filename matches ready for Enter");
+    focusSearchInput(app, false);
+    key(app, VK_RETURN);
+    check(app.activeTab == 1 && app.searchMatches.empty(), "Enter opens the first matching filename");
+    tabActivate(app, app.hwnd, 0);
+    for (int i = 0; i < 410; ++i)
+        fs::remove(docs / ("Needle-" + std::to_string(i) + ".md"));
+    fs::remove(docs / "NEEDLE.markdown");
+    app.searchQuery = L"needle";
+    click(app, scopeX, namesY);
+    check(!app.searchNamesOnly && app.searchMatches.size() == 50 && scanOtherFiles(app) &&
+              app.folderResults.size() == 4, "turning it off restores normal text results");
+    paint(app);  // let the list follow the first text match before scrolling to another row
 
     // A file's match opens it in a tab of its own, at that match
     const int siblingFile = fileIndex(app, L"sibling.md");

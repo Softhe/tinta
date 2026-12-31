@@ -17,6 +17,7 @@
 #include <memory>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <map>
 #include <chrono>
 #include <utility>
@@ -31,6 +32,8 @@
 #include "wordcount.h"
 
 using namespace qmd;
+
+struct EditorRowMetrics;
 
 // Timing helpers
 using Clock = std::chrono::high_resolution_clock;
@@ -53,6 +56,7 @@ inline int64_t usElapsed(Clock::time_point start) {
 #define TIMER_TOUCH_FLING 15
 #define TIMER_EDITOR_DRAG_SCROLL 16
 #define TIMER_AUTOSCROLL 17  // steps autoscroll where its pacer thread cannot (autoscroll.cpp)
+#define TIMER_TOUCH_SELECTION 18
 
 // Posted to continue an incomplete document layout in time-budgeted chunks
 #define WM_APP_LAYOUT_CHUNK (WM_APP + 1)
@@ -276,6 +280,7 @@ inline D2D1_COLOR_F hexColor(uint32_t hex, float alpha = 1.0f) {
 }
 
 // Forward declare App for dpi() helper
+struct InlineLayoutCache;
 struct App;
 struct AutoScrollPacer;  // autoscroll.cpp
 // A sheet open in a tab (sheet_ui.h)
@@ -313,6 +318,12 @@ D2DTheme themeAsBase(int index);
 // still there, else wherever it moved; -1 when no theme has the name. With
 // no name, `index` as it is
 int themeIndexNamed(const std::string& name, int index);
+// Whether a saved choice (a name, and the index it had) is certainly one of
+// the built-in themes, which startup asks before the user's themes are
+// loaded: an index past the built-in ones is a theme of the user's, and
+// that one may carry a built-in theme's name ("Midnight.css" in the themes
+// folder), so only loading the themes can tell which was meant
+bool themeChoiceIsBuiltin(const std::string& name, int index);
 std::string themeNameAt(int index);  // UTF-8; empty out of range
 
 // The face headings render with: headingfont= when the theme sets one,
@@ -370,7 +381,9 @@ enum class SidePanel { None, Contents, Browser };
 enum class PanelList { None, Contents, Browser, Search };
 // What a finger drives (#286): the page (the reader or the docked
 // preview), the editor's text, or a side panel's list
-enum class TouchTarget { None, Document, Editor, List, Sheet, Help };
+enum class TouchTarget {
+    None, Document, Editor, List, Sheet, Help, Lightbox, Settings, Properties, Themes, Fonts, Colors
+};
 
 // The view a Markdown file opens in (#322): the reading view, or the
 // editor on the page (Live) or on its source
@@ -406,6 +419,7 @@ struct Settings {
     // files join the current document's matches
     bool folderSearchEnabled = true;
     bool tabSearchEnabled = true;
+    bool searchNamesOnly = false;  // results panel only (#349)
     // B opens the folder browser with the path box focused (#81)
     bool browserFocusPath = false;
     // Plain file launches join the existing window as a new tab (Win11
@@ -438,6 +452,12 @@ struct Settings {
     // Separator line under level 1 and 2 headings (#154): off renders
     // the heading text alone
     bool headingRules = true;
+    // Long lines in code blocks wrap at the block's edge (#324): off, the
+    // block grows as wide as its longest line and the page scrolls sideways
+    bool wrapCode = true;
+    bool strictLineBreaks = true;  // join soft breaks in prose (#351)
+    bool escapeToExit = true;      // only the final Escape in reading view (#348)
+    bool middleClickScroll = true;  // a middle click scrolls the view towards the pointer (#331)
     // Folding sections in the reading view (#316): the arrows beside
     // headings, and whether documents open with every section folded
     bool foldSections = true;
@@ -494,10 +514,17 @@ struct Settings {
     // A face a document's Chinese, Japanese and Korean letters fall back
     // to before Tinta's own (#314); "": Microsoft YaHei UI and the others
     std::string cjkFont;
+    // An installed face for the interface's own text: tabs, menus, panels,
+    // Settings and the start page (#343); "": Segoe UI
+    std::string uiFont;
 };
 
 // Application state
 struct App {
+    struct SkipDefaultTheme {};
+    App() = default;
+    explicit App(SkipDefaultTheme) : theme{} {}
+
     // Win32
     HWND hwnd = nullptr;
     int width = 1024;
@@ -546,8 +573,30 @@ struct App {
     ID2D1SolidColorBrush* brush = nullptr;
     ID2D1DeviceContext* deviceContext = nullptr;  // For color emoji rendering
 
-    // WIC (Windows Imaging Component) for image loading
+    // WIC (Windows Imaging Component) for image loading (initialized lazily)
+    bool comInitialized = false;
     IWICImagingFactory* wicFactory = nullptr;
+    // Cached system font collection (avoids repeated GetSystemFontCollection calls)
+    IDWriteFontCollection* systemFontCollection = nullptr;
+    // When true during startup, initD2D initializes only DirectWrite and defers
+    // D2D1CreateFactory (and delay-loaded d2d1.dll) until ensureD2D() is needed.
+    bool deferD2DInit = false;
+    // DirectWrite-to-GDI DIB Frame-1 renderer state (active from first paint
+    // until GPU handoff or first D2D-only feature; released on shutdown).
+    bool gdiFrame1Active = false;
+    std::shared_ptr<void> gdiFrame1State;
+    // When true during startup, updateOverlayFormats builds only folderBrowserFormat
+    // eagerly and defers the remaining overlay/editor formats to ensureSecondaryFormats().
+    bool deferSecondaryFormats = false;
+    // Cached start-page text formats (released in releaseOverlayFormats)
+    struct StartPageFormatEntry {
+        float sizeDip = 0.0f;
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+        bool wrap = false;
+        bool ellipsis = false;
+        IDWriteTextFormat* format = nullptr;
+    };
+    std::vector<StartPageFormatEntry> startPageFormats;
 
     // Image cache
     struct ImageEntry {
@@ -788,6 +837,7 @@ struct App {
         float editorScrollY = 0.0f;
         size_t editorCursor = 0;
         bool wordWrap = true;
+        std::unordered_set<std::string> tocCollapsed;
     };
     std::vector<DocTab> tabs;
     int activeTab = 0;
@@ -835,7 +885,9 @@ struct App {
 
     // Update-available chip (bottom right): non-blocking, once per
     // session, absent entirely for Store installs
+    bool updatesManagedByStore = false;
     bool updateCheckEnabled = true;
+    bool updateCheckRunning = false;
     bool updateAvailable = false;
     bool updateDismissed = false;   // this session
     std::string updateVersion;      // "X.Y.Z" offered by the chip
@@ -1043,6 +1095,10 @@ struct App {
     int readingWidthPct = 100;  // mirrors Settings (#82); 100 = full width
     int zenWidthPct = 60;
     bool headingRules = true;   // mirrors Settings (#154)
+    bool wrapCode = true;
+    bool strictLineBreaks = true;  // join soft breaks in prose (#351)
+    bool escapeToExit = true;
+    bool middleClickScroll = true;  // mirrors Settings (#331)
     // Folding sections (#316), mirroring Settings: the arrows beside
     // headings, and documents opening with every section folded
     bool foldSections = true;
@@ -1087,10 +1143,13 @@ struct App {
     int themeEditorField = -1;          // focused field: 0..13 hex, 14 = name
     int themeEditorBase = 0;            // registry index the colors started from
     float themeEditorFontScroll = 0.0f;  // below 0: centre the chosen face when next drawn
+    float themeEditorFontScrollMax = 0.0f, themeEditorColorScrollMax = 0.0f;
     bool themeEditorHeadingsOpen = false;
     float themeEditorColorScroll = 0.0f;
     D2D1_RECT_F themeEditorColorListRect{};
-    std::vector<std::wstring> systemFontFamilies;  // enumerated on first open
+    std::vector<std::wstring> systemFontFamilies;  // enumerated on first open; the name a theme keeps
+    std::vector<std::wstring> systemFontLabels;    // each family's name in the interface's language (#332)
+    int systemFontLanguage = -1;                   // the language the labels were read in
     std::vector<std::pair<D2D1_RECT_F, int>> themeEditorHits;
     D2D1_RECT_F themeEditorFontListRect{};  // for wheel routing (set in render)
 
@@ -1250,7 +1309,7 @@ struct App {
         int page = 0;
         float yStart = 0, yEnd = 0;  // document Y
         float x = 0, y = 0;          // where yStart lands on the page
-        D2D1_RECT_F clip{};          // the column's box on the page; empty draws unclipped
+        D2D1_RECT_F clip{};          // the stretch's box on the page; empty draws unclipped
     };
     std::vector<PrintFrame> printPreviewFrames;
     // Set while print lays a paper out: its front matter lays out as a
@@ -1288,25 +1347,39 @@ struct App {
         float grab = 0;
     } panelScrollbarDrag;
     // Touch (#286): the finger in charge of a gesture and what it drives.
-    // Further fingers are taken and ignored, and stop a tap or a hold. A
-    // pan sets the position it began at less the finger's travel, so the
-    // preview's line sync cannot eat slow pans; a fling carries its own.
+    // A second finger can zoom the same surface. Neither finger can then
+    // click, even after the other lifts. Further contacts are consumed.
     struct TouchGesture {
-        enum Phase { Idle, Pending, Panning, Holding };
+        enum Phase { Idle, Pending, Panning, Holding, Pinching, Adjusting, SheetDrag };
+        enum class View { Reader, Source, Split, Live, Preview, Sheet };
         Phase phase = Idle;
         bool active = false;  // a finger is in charge
         UINT32 pointer = 0;
         std::vector<UINT32> extra;
         bool multi = false;  // another finger came down
         bool braking = false;  // this press caught its target's fling
+        bool sheetControl = false;
         TouchTarget target = TouchTarget::None;
         PanelList list = PanelList::None;
         POINT start{}, last{};
+        UINT32 partner = 0;
+        POINT partnerPoint{};
+        float pinchSpan = 0;
+        D2D1_POINT_2F pinchCenter{};
+        bool pinchMoved = false;
         size_t editorWordStart = 0, editorWordEnd = 0;
+        // Only selections made with a finger have handles. Keep the other
+        // offset fixed even when a dragged end crosses it.
+        TouchTarget handles = TouchTarget::None;
+        bool compactMenu = false;
+        std::vector<std::pair<D2D1_RECT_F, int>> menuHits;
+        size_t fixedEnd = 0;
+        D2D1_POINT_2F grab{};
         int contextTab = -1;
         std::string contextFile;
-        bool contextEdit = false;
-        int axis = 0;  // while panning: 1 vertical, 2 horizontal, 3 both (a sheet)
+        View contextView = View::Reader;
+        int settingsSection = 0;
+        int axis = 0;  // while panning: 1 vertical, 2 horizontal, 3 both
         float originX = 0, originY = 0;
         struct Sample { double ms; float x, y; };
         std::vector<Sample> samples;  // recent positions, for a flick's speed
@@ -1320,9 +1393,6 @@ struct App {
         float flingX = 0, flingY = 0;    // where the fling has got to
         float flingVX = 0, flingVY = 0;  // pixels per ms, as the finger went
         double flingMs = 0;
-        int flingTab = -1;
-        std::string flingFile;
-        bool flingEdit = false;
     } touch;
     // Middle-click autoscroll: a press on something scrollable sets a
     // mark, and the pointer's distance from it sets the speed and the way.
@@ -1515,6 +1585,7 @@ struct App {
     // thread while the panel is up (#246)
     bool folderSearchEnabled = true;
     bool tabSearchEnabled = true;
+    bool searchNamesOnly = false;  // results panel only (#349)
     bool folderSearchPending = false;  // waiting on the debounce or the scan
     // B opens the folder browser with the path box focused (#81)
     bool browserFocusPath = false;
@@ -1608,6 +1679,13 @@ struct App {
         size_t docStart = 0;
         size_t docLength = 0;
         bool selectable = false;
+        // #340: the layout is a twin that DirectWrite has not shaped since
+        // (render.h, restTextLayouts); or one that cannot have a twin
+        bool rested = false;
+        bool pinned = false;
+        // For an immutable inline segment, the original text is already in
+        // docText. Its layout can include spaces beyond the final word rect.
+        UINT32 inlineLength = 0;
     };
     struct LayoutRect {
         D2D1_RECT_F rect{};
@@ -1668,6 +1746,19 @@ struct App {
     // preview split drag) triggers a relayout in the render loop
     float lastViewportWidth = -1.0f;
     std::vector<LayoutTextRun> layoutTextRuns;
+    // Consecutive groups, in paint order. Table cells need not be sorted by Y.
+    struct TextBand { float top, bottom; };
+    static constexpr size_t textBandSize = 128;
+    std::vector<TextBand> textBands;
+    // Runs already rested or pinned by restTextLayouts. Drawing a rested
+    // run puts it back against the budget without recounting the whole page.
+    size_t inactiveTextRuns = 0;
+    void noteTextDrawn(LayoutTextRun& run) {
+        if (run.rested) {
+            run.rested = false;
+            --inactiveTextRuns;
+        }
+    }
     std::vector<LayoutRect> layoutRects;
     std::vector<LayoutLine> layoutLines;
     std::vector<LayoutShape> layoutShapes;
@@ -1682,6 +1773,14 @@ struct App {
     float layoutIndent = 0.0f;
     float layoutMaxWidth = 0.0f;
     size_t layoutTimeUs = 0;      // total layout time for the current cycle
+    // #340: how many shaped text layouts a document keeps before the ones
+    // far from the window are rested, and how many runs there were when
+    // layout last looked. About 19 KB a layout in the body face: 80 MB
+    size_t textLayoutBudget = 4096;
+    size_t textRunsAtLastRest = 0;
+    std::shared_ptr<InlineLayoutCache> inlineLayouts;
+    // Active intra-block continuation state for huge code blocks / tables
+    std::shared_ptr<void> pendingLayoutBlock;
 
     // Plain-text .md reference existence per resolved path (#127); cleared
     // with the layout so reload and file changes re-check the disk
@@ -1745,6 +1844,7 @@ struct App {
     // Close cross and pin on the floating Contents card (t13/#156)
     D2D1_RECT_F tocCloseRect{};
     D2D1_RECT_F tocPinRect{};
+    D2D1_RECT_F tocExpandRect{}, tocCollapseRect{};
     D2D1_RECT_F folderPinRect{};  // pin button on the browser card
     // Breadcrumb segments on the browser card: rect -> number of path
     // components the click keeps (refreshed by renderFolderBrowser)
@@ -1758,6 +1858,10 @@ struct App {
     bool showSearch = false;
     float searchAnimation = 0.0f;
     std::wstring searchQuery;
+    bool searchRegexMode = false;
+    bool searchReplaceInvalid = false;
+    std::shared_ptr<const class SearchRegex> searchRegex;
+    D2D1_RECT_F searchRegexButton{};
     int searchCurrentIndex = 0;
     bool searchActive = false;
     struct SearchField {
@@ -1766,7 +1870,25 @@ struct App {
         D2D1_RECT_F textRect{}, hitRect{};
     };
     SearchField searchFields[2];
+    // The original half-open range stays independent of the current match.
+    // Even an emptied range must not silently become the whole file (#366).
+    struct SearchScope {
+        size_t start = 0, end = 0;
+        bool enabled = false;
+        bool available() const { return enabled || start < end; }
+    } searchScope;
+    D2D1_RECT_F searchScopeButton{};
     int searchSelectingField = -1;
+    // The word the bar was closed with and the match it was on, for F3
+    // with the bar closed (#335)
+    struct SearchMemory {
+        bool regex = false;
+        std::wstring query;
+        bool hasPos = false;
+        size_t pos = 0;     // the match's start in the text searched
+        bool edit = false;  // found in the editor's text, not the page's
+        std::string file;
+    } searchLast;
 
     // File watching (auto-reload)
     FILETIME lastFileWriteTime = {};
@@ -1838,6 +1960,8 @@ struct App {
     std::map<std::wstring, std::wstring> mathLabels;
     // settings.ini's face for a document's CJK letters, read at start (#314)
     std::wstring cjkFont;
+    // settings.ini's face for the interface, read at start (#343)
+    std::wstring uiFont;
     // Async render queue (created lazily by plantumlEnsureQueue) and the
     // per-process work root under %TEMP%; unique_ptr keeps App.h the only
     // owner and joins the worker before exit via WM_DESTROY
@@ -1905,6 +2029,7 @@ struct App {
     // The view a Markdown file opens in (#322), an OpenMode; held, a file
     // opens in the reading view whatever it says
     int openMode = 0;
+    bool readOnly = false;  // --read-only applies to the whole window, never saved (#346)
     bool openModeHeld = false;
 
     // Soft-wrap metrics: cumulative visual rows before each logical line
@@ -1913,6 +2038,8 @@ struct App {
     std::vector<size_t> editorRowStarts;
     size_t editorTotalRows = 0;
     float editorRowMetricsWidth = -1.0f;  // wrap width the metrics were built for
+    // Source wrapping retains row counts for unchanged lines across edits.
+    std::shared_ptr<EditorRowMetrics> editorRowMetrics;
 
     // Editor cursor & selection
     size_t editorCursorPos = 0;
@@ -1976,7 +2103,8 @@ struct App {
     std::vector<std::pair<D2D1_RECT_F, int>> searchReplaceHits;
 
     std::unordered_map<std::string, std::string> frontmatterFirstSeen;
-    float frontmatterScroll = 0, frontmatterUiScale = 1;
+    // Strip rules and the Table preview share the active scroll bounds.
+    float frontmatterScroll = 0, frontmatterScrollMax = 0, frontmatterUiScale = 1;
     D2D1_RECT_F frontmatterListRect{}, frontmatterMenuRect{};
     std::vector<D2D1_RECT_F> frontmatterRows;
     int frontmatterDrag = -1, frontmatterDrop = -1, frontmatterMenu = -1;
@@ -2024,8 +2152,13 @@ struct App {
             }
         }
         layoutTextRuns.clear();
+        textBands.clear();
+        inactiveTextRuns = 0;
         layoutRects.clear();
         blockSpans.clear();
+        pendingLayoutBlock.reset();
+        inlineLayouts.reset();
+        textRunsAtLastRest = 0;
         ++layoutSerial;
         frontmatterOverflow.clear();
         layoutLines.clear();
@@ -2076,6 +2209,10 @@ struct App {
             if (fmt.code) { fmt.code->Release(); fmt.code = nullptr; }
         }
         themePreviewFormats.clear();
+        for (auto& entry : startPageFormats) {
+            if (entry.format) { entry.format->Release(); entry.format = nullptr; }
+        }
+        startPageFormats.clear();
     }
 
     void releaseImageCache() {
@@ -2103,9 +2240,12 @@ struct App {
             linkPeekBitmap = nullptr;
         }
         clearLayoutCache();
+        gdiFrame1State.reset();
+        gdiFrame1Active = false;
         releaseOverlayFormats();
         releaseImageCache();
         if (wicFactory) { wicFactory->Release(); wicFactory = nullptr; }
+        if (systemFontCollection) { systemFontCollection->Release(); systemFontCollection = nullptr; }
         if (brush) { brush->Release(); brush = nullptr; }
         if (dashedStrokeStyle) { dashedStrokeStyle->Release(); dashedStrokeStyle = nullptr; }
         if (deviceContext) { deviceContext->Release(); deviceContext = nullptr; }

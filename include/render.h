@@ -4,6 +4,8 @@
 #include "app.h"
 #include "mermaid_ext.h"
 
+#include <functional>
+
 // Full synchronous layout of the whole document
 void layoutDocument(App& app);
 
@@ -17,6 +19,38 @@ bool layoutDocumentContinue(App& app, int64_t budgetUs);
 
 // Synchronously finishes any incomplete/dirty layout (search, TOC, End key)
 void ensureLayoutComplete(App& app);
+
+// #340: a shaped text layout holds some 19 KB that nothing gives back while
+// it lives. Past app.textLayoutBudget shaped layouts, restFarTextLayouts
+// gives the runs far from the window a twin that is not shaped yet, which
+// draws and hit-tests the same once it is asked to. restTextLayouts does it
+// for every run `keep` does not hold on to and says how many it rested
+void restFarTextLayouts(App& app);
+size_t restTextLayouts(App& app, const std::function<bool(const App::LayoutTextRun&)>& keep);
+
+// Only skip whole groups whose complete vertical extent misses the view.
+// Incremental layouts do not yet have an index and take the linear path.
+template<class Draw>
+void drawTextInView(App& app, float top, float bottom, Draw draw) {
+    auto& runs = app.layoutTextRuns;
+    auto visit = [&](size_t first, size_t last) {
+        for (size_t i = first; i < last; ++i) {
+            auto& run = runs[i];
+            if (run.bounds.bottom < top || run.bounds.top > bottom) continue;
+            draw(run);
+        }
+    };
+    if (app.textBands.empty()) {
+        visit(0, runs.size());
+        return;
+    }
+    size_t first = 0;
+    for (const auto& band : app.textBands) {
+        const size_t last = std::min(first + App::textBandSize, runs.size());
+        if (band.bottom >= top && band.top <= bottom) visit(first, last);
+        first = last;
+    }
+}
 
 // UI-thread completion for WM_APP_IMAGE_READY: takes ownership of the
 // AsyncImageResult, updates the image cache, and triggers a reflow

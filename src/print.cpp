@@ -1,4 +1,5 @@
 #include "print.h"
+#include "export.h"
 #include "render.h"
 #include "d2d_init.h"
 #include "document.h"
@@ -221,6 +222,49 @@ void leavePrintLayout(App& app, const SavedView& saved) {
     if (app.hwnd) InvalidateRect(app.hwnd, nullptr, FALSE);
 }
 
+// A box - a code block's card, a table row's band, a callout's tint - and
+// what it holds: its first line ends at headBottom and its last starts at
+// tailTop. From the box's top to headBottom, and from tailTop to its
+// bottom, a page break has only padding and an edge to cut off.
+struct BoxEdges {
+    bool found = false;
+    float headBottom = 0.0f, tailTop = 0.0f;
+};
+
+BoxEdges boxEdges(const App& app, const D2D1_RECT_F& box) {
+    BoxEdges edges;
+    float firstTop = 0.0f, lastBottom = 0.0f;
+    bool inlineBox = false;
+    auto hold = [&](const D2D1_RECT_F& atom) {
+        if (atom.bottom <= atom.top || atom.bottom <= box.top || atom.top >= box.bottom) return;
+        // A line that crosses an edge: the box is a chip or a mark set in
+        // a line of text, and breaks with that line
+        if (atom.top < box.top - 0.01f || atom.bottom > box.bottom + 0.01f) {
+            inlineBox = true;
+            return;
+        }
+        if (atom.right <= box.left || atom.left >= box.right) return;
+        if (!edges.found || atom.top < firstTop - 0.01f) {
+            firstTop = atom.top;
+            edges.headBottom = atom.bottom;
+        } else if (atom.top < firstTop + 0.01f) {
+            edges.headBottom = std::max(edges.headBottom, atom.bottom);
+        }
+        if (!edges.found || atom.bottom > lastBottom + 0.01f) {
+            lastBottom = atom.bottom;
+            edges.tailTop = atom.top;
+        } else if (atom.bottom > lastBottom - 0.01f) {
+            edges.tailTop = std::min(edges.tailTop, atom.top);
+        }
+        edges.found = true;
+    };
+    for (const auto& run : app.layoutTextRuns) hold(run.bounds);
+    for (const auto& bmp : app.layoutBitmaps) hold(bmp.destRect);
+    for (const auto& shape : app.layoutShapes) hold(shape.rect);
+    if (inlineBox) edges.found = false;
+    return edges;
+}
+
 // Where a stretch of the document that starts at pageTop and may run
 // pageContentH ends. Breaks avoid slicing text lines, images, and diagram
 // shapes by pulling the cut above any straddling atom; an atom taller than
@@ -245,6 +289,16 @@ float breakAfter(const App& app, float pageTop, float pageContentH, bool tallerF
         // Shrink bands page-break as a unit: a scaled diagram split
         // across pages would render discontinuously
         for (const auto& band : app.printShrinkBands) consider(band.top, band.bottom);
+        // A box keeps its edges: pages are clipped to their stretch, so a
+        // cut in a box's padding would leave a sliver of it alone on a page
+        for (const auto& rect : app.layoutRects) {
+            if (!(rect.rect.top < adjusted && rect.rect.bottom > adjusted)) continue;
+            if (rect.color.a <= 0.0f && !(rect.strokeWidth > 0.0f && rect.stroke.a > 0.0f)) continue;
+            const BoxEdges edges = boxEdges(app, rect.rect);
+            if (!edges.found) continue;
+            consider(rect.rect.top, edges.headBottom);
+            consider(edges.tailTop, rect.rect.bottom);
+        }
         if (adjusted == proposed) break;
         proposed = adjusted;
     }
@@ -277,8 +331,12 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
                        float yStart, float yEnd,
                        float offsetX, float offsetY,
                        D2D1_DRAW_TEXT_OPTIONS textOptions = D2D1_DRAW_TEXT_OPTIONS_NONE) {
+    // What ends exactly at yStart belongs to the stretch before: a page break
+    // is cut along the top of a row, and the row above it, whose bottom is
+    // that same Y, must not be replayed over the next page as well. A rule
+    // with no height of its own goes with the stretch it starts in.
     auto inRange = [&](float top, float bottom) {
-        return bottom >= yStart && top < yEnd;
+        return top < yEnd && (bottom > yStart || (bottom == yStart && top == bottom));
     };
     float dx = offsetX;
     float dy = offsetY - yStart;
@@ -342,13 +400,14 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
         if (connector.points.size() < 2) continue;
         bool banded = applyBand(connector.bounds.top, connector.bounds.bottom);
         brush->SetColor(connector.color);
+        auto* strokeStyle = connector.dashed ? dashedConnectorStyle(app) : nullptr;
         for (size_t i = 1; i < connector.points.size(); i++) {
             const auto& from = connector.points[i - 1];
             const auto& to = connector.points[i];
             dc->DrawLine(D2D1::Point2F(from.x + dx, from.y + dy),
                          D2D1::Point2F(to.x + dx, to.y + dy),
                          brush, connector.stroke,
-                         connector.dashed ? app.dashedStrokeStyle : nullptr);
+                         strokeStyle);
         }
         if (connector.directed) {
             const auto& tip = connector.points.back();
@@ -377,6 +436,7 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
     // Mermaid node shapes
     auto fillStrokePolygon = [&](const D2D1_POINT_2F* pts, size_t count,
                                  const App::LayoutShape& shape) {
+        if (!ensureD2D(app)) return;
         ID2D1PathGeometry* geometry = nullptr;
         if (FAILED(app.d2dFactory->CreatePathGeometry(&geometry)) || !geometry) return;
         ID2D1GeometrySink* sink = nullptr;
@@ -472,15 +532,19 @@ void drawDocumentRange(App& app, ID2D1DeviceContext* dc,
     }
 
     // Text
-    for (const auto& run : app.layoutTextRuns) {
+    for (auto& run : app.layoutTextRuns) {
         if (!run.layout) continue;
         if (!inRange(run.bounds.top, run.bounds.bottom)) continue;
         bool banded = applyBand(run.bounds.top, run.bounds.bottom);
+        app.noteTextDrawn(run);  // drawing shapes it (#340)
         brush->SetColor(run.color);
         dc->DrawTextLayout(D2D1::Point2F(run.pos.x + dx, run.pos.y + dy),
                            run.layout, brush, textOptions);
         resetBand(banded);
     }
+    // Page after page of a long document: what the pages before this one
+    // shaped is let go (#340)
+    restFarTextLayouts(app);
 }
 
 struct PageGeometry {
@@ -553,7 +617,12 @@ std::vector<App::PrintFrame> paperFrames(const App& app, const PaperSetup& setup
         breaks.push_back(end + 1.0f);  // final page sentinel
         float y = 0.0f;
         for (size_t i = 0; i < breaks.size(); i++) {
-            frames.push_back({(int)i, y, breaks[i], geo.margin, geo.margin, {}});
+            // A page is clipped to its stretch, across the paper's width: a
+            // card, a quote's bar or a table's lines cut by the break stop
+            // at the cut, where they ran on through the margin to the
+            // paper's edge and under the page number
+            const D2D1_RECT_F clip = D2D1::RectF(0.0f, geo.margin, geo.pageW, geo.margin + (breaks[i] - y));
+            frames.push_back({(int)i, y, breaks[i], geo.margin, geo.margin, clip});
             y = breaks[i];
         }
         return frames;
@@ -906,7 +975,7 @@ bool printDocument(App& app) {
     DeleteDC(pd.hDC);
     if (pd.hDevMode) GlobalFree(pd.hDevMode);
     if (pd.hDevNames) GlobalFree(pd.hDevNames);
-    if (printerName.empty()) return false;
+    if (printerName.empty() || !ensureWic(app)) return false;
 
     IPrintDocumentPackageTargetFactory* factory = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(PrintDocumentPackageTargetFactory), nullptr,
@@ -1093,6 +1162,7 @@ void printPreviewConfirm(App& app, HWND hwnd) {
 }
 
 int printDebugPages(App& app, const std::wstring& outDir) {
+    ensureWic(app);
     // A4, or the paper a paper names
     const PaperSetup setup = paperSetup(app);
     const PrintPaper& paper = PRINT_PAPERS[setup.paper >= 0 ? setup.paper : 0];
@@ -1183,7 +1253,8 @@ int printDebugPages(App& app, const std::wstring& outDir) {
 // last print-preview paper choice, or the locale default before any
 // preview ran.
 bool exportPdfFile(App& app, const std::wstring& path) {
-    if (!app.root || !app.deviceContext) return false;
+    if (exportWouldOverwriteSource(app, path)) return false;
+    if (!app.root || !app.deviceContext || !ensureWic(app)) return false;
     if (app.editMode) {
         editorReparse(app);  // include unsaved edits, like the preview
     }

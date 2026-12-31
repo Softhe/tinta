@@ -1,9 +1,11 @@
 #include "search.h"
 #include "clipboard_keys.h"
 #include "search_panel.h"
+#include "signals.h"
 #include "editor.h"
 #include "input.h"
 #include "tableedit.h"
+#include "touch.h"
 #include "utils.h"
 #include <algorithm>
 #include <cwctype>
@@ -109,6 +111,7 @@ size_t wordStep(App& app, const std::wstring& text, size_t pos, bool forward) {
     return pos;
 }
 void changed(App& app, int field) {
+    app.searchReplaceInvalid = false;
     if (field) return;
     if (app.editMode) {
         performEditorSearch(app);
@@ -178,8 +181,52 @@ void focusSearchInput(App& app, bool replace) {
     resetCursorBlink(app);
     updateBlinkTimer(app);
 }
+// A page offset is not a Markdown offset. When Ctrl+H opens the editor
+// (or Find leaves a preview), transfer only an unambiguous literal span.
+static bool searchInSource(App& app, const App::SearchScope& scope) {
+    std::wstring selected;
+    if (scope.enabled && scope.start < scope.end && scope.end <= app.docText.size()) {
+        selected = app.docText.substr(scope.start, scope.end - scope.start);
+        if (app.docText.find(selected) != scope.start ||
+            app.docText.find(selected, scope.start + 1) != std::wstring::npos)
+            selected.clear();
+    }
+    if (app.editorReadingPreview) setEditorReadingPreview(app, false);
+    if (!app.editMode) enterEditMode(app);
+    if (!app.editMode) return false;
+    releaseSearchInput(app);  // recompute an open Find query against the source
+    app.hasSelection = false;
+    app.searchScope = {};
+    if (!scope.enabled) return true;
+    const size_t at = app.editorText.find(selected);
+    if (selected.empty() || at == std::wstring::npos ||
+        app.editorText.find(selected, at + 1) != std::wstring::npos) {
+        if (app.showSearch) closeSearchInput(app);
+        signalPushKey(app, SIG_INFO, SIGI_INFO, "search.select_in_editor");
+        return false;
+    }
+    app.searchScope = {at, at + selected.size(), true};
+    return true;
+}
+
 void openSearchInput(App& app, bool replace) {
-    if (app.editorReadingPreview) setEditorReadingPreview(app,false);
+    const bool page = !app.editMode || app.editorReadingPreview ||
+                      (editSplitPreview(app) && app.hasSelection && !app.searchActive);
+    if (!app.showSearch || !app.searchActive) {
+        app.searchScope = {};
+        if (!app.showSearchPanel && (page ? app.hasSelection : app.editorHasSelection)) {
+            const size_t a = page ? app.selAnchor : app.editorSelStart;
+            const size_t b = page ? app.selFocus : app.editorSelEnd;
+            if (a != b && std::max(a, b) <= (page ? app.docText.size() : app.editorText.size()))
+                app.searchScope = {std::min(a, b), std::max(a, b), true};
+        }
+    }
+    if (page && (app.editMode || replace)) {
+        const auto scope = app.searchScope;
+        if (!searchInSource(app, scope)) return;
+    }
+    if (app.editMode && app.searchScope.enabled && !app.searchActive)
+        app.editorSearchRevision = app.editorTextRevision;
     if (!app.showSearch) {
         app.searchAnimation = 0;
         app.searchQuery.clear();
@@ -196,10 +243,78 @@ void openSearchInput(App& app, bool replace) {
     state.anchor = 0;
     InvalidateRect(app.hwnd, nullptr, FALSE);
 }
+// The match after (or before) a place in the text, round the ends
+template <typename Matches>
+static int matchBeside(const Matches& matches, size_t pos, bool backward) {
+    const int count = static_cast<int>(matches.size());
+    if (backward) {
+        for (int i = count - 1; i >= 0; --i) if (matches[i].startPos < pos) return i;
+        return count - 1;
+    }
+    for (int i = 0; i < count; ++i) if (matches[i].startPos > pos) return i;
+    return 0;
+}
+// Enter, the arrows and F3: one match on, or one back, round the ends
+static void stepMatch(App& app, bool backward) {
+    int count = static_cast<int>(app.editMode ? app.editorSearchMatches.size() : app.searchMatches.size());
+    int& index = app.editMode ? app.editorSearchCurrentIndex : app.searchCurrentIndex;
+    if (count) index = (index + (backward ? count-1 : 1)) % count;
+    if (app.editMode) { app.searchCurrentIndex = index; scrollEditorToMatch(app); }
+    else scrollToCurrentMatch(app);
+}
+void searchInputRepeat(App& app, HWND hwnd, bool backward) {
+    if (app.showSearch) {
+        if (app.editMode) editorSearchRefresh(app);
+        stepMatch(app, backward);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
+    // The bar clears its word as it closes: these are what it left
+    const App::SearchMemory last = app.searchLast;
+    openSearchInput(app);
+    if (last.query.empty()) return;
+    app.searchRegexMode = last.regex;
+    app.searchQuery = last.query;
+    auto& state = app.searchFields[0];
+    state.caret = last.query.size();
+    state.anchor = 0;  // selected, so typing starts another search
+    if (app.editMode) performEditorSearch(app);
+    else performSearch(app);
+    // In the document and view it was closed in, on from the match it was
+    // closed on; anywhere else from the first, or backwards from the last
+    const bool same = last.hasPos && last.edit == app.editMode && last.file == app.currentFile;
+    int& index = app.editMode ? app.editorSearchCurrentIndex : app.searchCurrentIndex;
+    const int count = static_cast<int>(app.editMode ? app.editorSearchMatches.size() : app.searchMatches.size());
+    if (count) {
+        if (!same) index = backward ? count - 1 : 0;
+        else if (app.editMode) index = matchBeside(app.editorSearchMatches, last.pos, backward);
+        else index = matchBeside(app.searchMatches, last.pos, backward);
+    }
+    if (app.editMode) { app.searchCurrentIndex = index; scrollEditorToMatch(app); }
+    else scrollToCurrentMatch(app);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
 void closeSearchInput(App& app) {
+    // What F3 opens the bar on again (#335)
+    if (!app.searchQuery.empty()) {
+        auto& last = app.searchLast;
+        last.regex = app.searchRegexMode;
+        last.query = app.searchQuery;
+        last.edit = app.editMode;
+        last.file = app.currentFile;
+        const int index = app.editMode ? app.editorSearchCurrentIndex : app.searchCurrentIndex;
+        const int count = static_cast<int>(app.editMode ? app.editorSearchMatches.size() : app.searchMatches.size());
+        last.hasPos = index >= 0 && index < count;
+        if (last.hasPos) last.pos = app.editMode ? app.editorSearchMatches[index].startPos : app.searchMatches[index].startPos;
+    }
     releaseSearchInput(app);
-    closeSearchPanel(app);  // the results panel lives with the bar (#246)
     app.showSearch = false;
+    app.searchScope = {};
+    app.searchScopeButton = {};
+    app.searchRegexButton = {};
+    app.searchRegexMode = app.searchReplaceInvalid = false;
+    app.searchRegex.reset();
+    closeSearchPanel(app);  // the results panel lives with the bar (#246)
     app.searchQuery.clear();
     app.searchFields[0] = {};
     app.searchMatches.clear();
@@ -224,7 +339,10 @@ bool searchInputKeyDown(App& app, HWND hwnd, WPARAM key) {
     auto& text = textFor(app, field);
     auto& state = app.searchFields[field];
     clamp(state, text);
-    if (ctrl && (key == 'A' || key == 'C' || key == 'X' || key == 'V')) {
+    if (ctrl && key == 'R') {
+        app.searchRegexMode = !app.searchRegexMode;
+        changed(app, 0);
+    } else if (ctrl && (key == 'A' || key == 'C' || key == 'X' || key == 'V')) {
         size_t start = std::min(state.caret, state.anchor), end = std::max(state.caret, state.anchor);
         if (key == 'A') { state.anchor = 0; state.caret = text.size(); }
         if ((key == 'C' || key == 'X') && start != end) {
@@ -247,13 +365,9 @@ bool searchInputKeyDown(App& app, HWND hwnd, WPARAM key) {
     } else if (key == VK_RETURN || key == VK_UP || key == VK_DOWN) {
         if (key == VK_RETURN && app.searchReplaceMode && ctrl) editorReplaceAll(app, hwnd);
         else if (key == VK_RETURN && field) editorReplaceCurrent(app, hwnd);
-        else {
-            int count = static_cast<int>(app.editMode ? app.editorSearchMatches.size() : app.searchMatches.size());
-            int& index = app.editMode ? app.editorSearchCurrentIndex : app.searchCurrentIndex;
-            if (count) index = (index + ((key == VK_UP || (key == VK_RETURN && shift)) ? count-1 : 1)) % count;
-            if (app.editMode) { app.searchCurrentIndex = index; scrollEditorToMatch(app); }
-            else scrollToCurrentMatch(app);
-        }
+        else if (key == VK_RETURN && app.showSearchPanel && app.searchNamesOnly)
+            searchPanelOpenFile(app, hwnd, 0, -1);
+        else stepMatch(app, key == VK_UP || (key == VK_RETURN && shift));
     } else if (key == VK_LEFT || key == VK_RIGHT || key == VK_HOME || key == VK_END) {
         bool forward = key == VK_RIGHT;
         if (key == VK_HOME) state.caret = 0;
@@ -278,9 +392,20 @@ void searchInputChar(App& app, HWND hwnd, wchar_t ch) {
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
-bool searchInputMouseDown(App& app, HWND hwnd, float x, float y) {
+bool searchInputMouseDown(App& app, HWND hwnd, float x, float y, bool fromTouch) {
     if (app.editMode) editorSearchRefresh(app);
     if (!app.showSearch) return false;
+    const bool regex = inside(x, y, app.searchRegexButton);
+    if (regex || (app.searchScope.available() && inside(x, y, app.searchScopeButton))) {
+        if (regex) app.searchRegexMode = !app.searchRegexMode;
+        else app.searchScope.enabled = !app.searchScope.enabled;
+        const bool active = app.searchActive;
+        focusSearchInput(app, app.replaceFieldActive);
+        if (active) changed(app, 0);
+        app.swallowNextMouseUp = true;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return true;
+    }
     if (app.editMode && app.searchReplaceMode) {
         for (const auto& hit : app.searchReplaceHits) {
             if (hit.second < 3 || !inside(x, y, hit.first)) continue;
@@ -300,6 +425,10 @@ bool searchInputMouseDown(App& app, HWND hwnd, float x, float y) {
         app.searchSelectingField = field;
         SetCapture(hwnd);
         InvalidateRect(hwnd, nullptr, FALSE);
+        if (fromTouch) {
+            editorPositionImeWindow(app, hwnd);
+            requestTouchKeyboard(hwnd);
+        }
         return true;
     }
     return false;

@@ -5,6 +5,7 @@
 // key so the launcher doubles as a shortcut primer.
 
 #include "startpage.h"
+#include "ui_paint.h"
 #include "annotations.h"
 #include "d2d_init.h"
 #include "document.h"
@@ -240,17 +241,18 @@ static D2D1_COLOR_F withA(D2D1_COLOR_F c, float a) {
     return c;
 }
 
-// One-shot layout: exact size/weight, optional tracking (design uses
-// letter-spacing on the wordmark and section labels) and ellipsis
-// trimming for paths. Caller releases.
-static IDWriteTextLayout* spLayout(App& app, const std::wstring& text,
-                                   float sizeDip, DWRITE_FONT_WEIGHT weight,
-                                   float maxW, bool wrap = false,
-                                   bool ellipsis = false,
-                                   float trackingDip = 0.0f) {
+static IDWriteTextFormat* spFormat(App& app, float sizeDip,
+                                   DWRITE_FONT_WEIGHT weight,
+                                   bool wrap, bool ellipsis) {
+    for (const auto& entry : app.startPageFormats) {
+        if (entry.sizeDip == sizeDip && entry.weight == weight &&
+            entry.wrap == wrap && entry.ellipsis == ellipsis) {
+            return entry.format;
+        }
+    }
     IDWriteTextFormat* fmt = nullptr;
     app.dwriteFactory->CreateTextFormat(
-        L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+        paint::uiFace(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
         DWRITE_FONT_STRETCH_NORMAL, dpi(app, sizeDip), L"en-us", &fmt);
     if (!fmt) return nullptr;
     useUiFontFallback(app, fmt);
@@ -264,11 +266,24 @@ static IDWriteTextLayout* spLayout(App& app, const std::wstring& text,
             sign->Release();
         }
     }
+    app.startPageFormats.push_back({sizeDip, weight, wrap, ellipsis, fmt});
+    return fmt;
+}
+
+// One-shot layout: exact size/weight, optional tracking (design uses
+// letter-spacing on the wordmark and section labels) and ellipsis
+// trimming for paths. Caller releases.
+static IDWriteTextLayout* spLayout(App& app, const std::wstring& text,
+                                   float sizeDip, DWRITE_FONT_WEIGHT weight,
+                                   float maxW, bool wrap = false,
+                                   bool ellipsis = false,
+                                   float trackingDip = 0.0f) {
+    IDWriteTextFormat* fmt = spFormat(app, sizeDip, weight, wrap, ellipsis);
+    if (!fmt) return nullptr;
     IDWriteTextLayout* layout = nullptr;
     app.dwriteFactory->CreateTextLayout(text.c_str(), (UINT32)text.size(),
                                         fmt, std::max(1.0f, maxW),
                                         dpi(app, 400.0f), &layout);
-    fmt->Release();
     if (layout && trackingDip != 0.0f) {
         IDWriteTextLayout1* l1 = nullptr;
         if (SUCCEEDED(layout->QueryInterface(__uuidof(IDWriteTextLayout1),
@@ -373,12 +388,16 @@ bool startPageActive(const App& app) {
            !app.startPageEmbeddedOpen;
 }
 
-void startPageRefreshRecents(App& app) {
+void startPageSeedRecents(App& app, const Settings& settings) {
     app.startPageRecents.clear();
-    Settings stored = loadSettings();
-    for (const auto& recent : stored.recentFiles) {
+    app.startPageRecents.reserve(settings.recentFiles.size());
+    for (const auto& recent : settings.recentFiles) {
         app.startPageRecents.push_back({recent.path, recent.when});
     }
+}
+
+void startPageRefreshRecents(App& app) {
+    startPageSeedRecents(app, loadSettings());
 }
 
 int startPageHitAt(const App& app, float x, float y) {
@@ -427,29 +446,9 @@ void startPageOpenEmbedded(App& app, HWND hwnd, int card) {
 // --- Rendering -----------------------------------------------------------
 
 void startPageEnsureIcon(App& app) {
-    if (app.startPageIconBitmap || !app.wicFactory || !app.renderTarget)
+    if (app.startPageIconBitmap || !app.renderTarget)
         return;
-    HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), L"IDI_ICON1",
-                                   IMAGE_ICON, 64, 64, 0);
-    if (!icon) return;
-    IWICBitmap* wicBitmap = nullptr;
-    if (SUCCEEDED(app.wicFactory->CreateBitmapFromHICON(icon, &wicBitmap)) &&
-        wicBitmap) {
-        IWICFormatConverter* converter = nullptr;
-        if (SUCCEEDED(app.wicFactory->CreateFormatConverter(&converter)) &&
-            converter) {
-            if (SUCCEEDED(converter->Initialize(
-                    wicBitmap, GUID_WICPixelFormat32bppPBGRA,
-                    WICBitmapDitherTypeNone, nullptr, 0.0,
-                    WICBitmapPaletteTypeCustom))) {
-                app.renderTarget->CreateBitmapFromWicBitmap(
-                    converter, nullptr, &app.startPageIconBitmap);
-            }
-            converter->Release();
-        }
-        wicBitmap->Release();
-    }
-    DestroyIcon(icon);
+    app.startPageIconBitmap = createAppIconBitmap(app.renderTarget, 64);
 }
 
 void renderStartPage(App& app) {
@@ -561,9 +560,10 @@ void renderStartPage(App& app) {
         {"start.new", keyLabel(app.keymap[KA_NEWFILE]), false, 2},
         {"start.new_sheet", L"S", false, 6},
     };
+    const int buttonCount = app.readOnly ? 2 : 4;  // Open and Browse, no creation
     IDWriteTextLayout* labels[4] = {};
     float widest = 0.0f;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < buttonCount; ++i) {
         labels[i] = spLayout(app, tr(app, btns[i].label), 13.0f,
                              btns[i].primary ? DWRITE_FONT_WEIGHT_SEMI_BOLD
                                              : DWRITE_FONT_WEIGHT_NORMAL,
@@ -577,7 +577,7 @@ void renderStartPage(App& app) {
     }
     int cols = widest * 2.0f + btnGap <= leftW ? 2 : 1;
     float btnW = cols == 2 ? (leftW - btnGap) * 0.5f : leftW;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < buttonCount; ++i) {
         const Btn& b = btns[i];
         float bx = x0 + (float)(i % cols) * (btnW + btnGap);
         float by = btnY + (float)(i / cols) * (btnH + btnGap);
@@ -616,7 +616,7 @@ void renderStartPage(App& app) {
                    kBg, kFg, true);
         addHit(r.left, r.top, r.right, r.bottom, b.id);
     }
-    btnY += (float)((4 + cols - 1) / cols - 1) * (btnH + btnGap);
+    btnY += (float)((buttonCount + cols - 1) / cols - 1) * (btnH + btnGap);
 
     // --- RECENT
     float recY = btnY + btnH + dpi(app, 34.0f);
@@ -761,7 +761,7 @@ void renderStartPage(App& app) {
             {L"\u2318", "start.learn_md", "start.learn_md_d"},
             {L"\u29C9", "start.learn_sheet", "start.learn_sheet_d"},
         };
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < (app.readOnly ? 3 : 4); i++) {
             float padX = dpi(app, 16.0f);
             float padY = dpi(app, 14.0f);
             IDWriteTextLayout* title = spLayout(app, tr(app, cards[i].title),

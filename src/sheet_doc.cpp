@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "signals.h"
 #include "tabs.h"
+#include "touch.h"
 #include "utils.h"
 
 #include <commdlg.h>
@@ -176,7 +177,7 @@ namespace {
 void loadModel(App& app, SheetDoc& doc) {
     doc.loadedSource = app.sourceText;
     doc.loadError.clear();
-    doc.readOnly = false;
+    doc.readOnly = app.readOnly;
     Sheet model;
     SmdInfo info;
     std::string error;
@@ -1185,6 +1186,7 @@ bool hintsShown() {
 // --- Leaving, timers, images ---------------------------------------------
 
 void sheetLeave(App& app) {
+    if (app.touch.active && app.touch.target == TouchTarget::Sheet) touchCancel(app, app.hwnd);
     for (auto& entry : app.sheetDocs) {
         SheetDoc& doc = *entry.second;
         if (doc.editing != SheetDoc::Edit::None) commitEdit(app, doc);
@@ -1314,6 +1316,7 @@ bool sheetCreateAt(App& app, const std::wstring& sheetPath, std::string* error) 
 }
 
 bool sheetCreateInteractive(App& app, HWND hwnd) {
+    if (app.readOnly) return false;
     wchar_t file[MAX_PATH] = {};
     std::wstring suggested = std::wstring(tr(app, "sheet.default_name")) + L".smd";
     wcsncpy_s(file, suggested.c_str(), _TRUNCATE);

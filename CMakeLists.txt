@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.15)
-project(tinta VERSION 4.1.2 LANGUAGES C CXX)
+cmake_minimum_required(VERSION 3.22)
+project(tinta VERSION 4.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,16 +13,54 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # Compiler flags
+option(TINTA_LTO "Enable whole-program optimization (/GL + /LTCG) for tinta Release builds" ON)
+set(TINTA_PGO "" CACHE STRING "Profile-Guided Optimization mode for tinta Release builds (OFF, GEN, USE)")
+# The released exe runs wherever 64-bit Windows 10 does, and that includes
+# processors without SSE4 (a Phenom II, an Athlon II): the default asks for
+# no more than x64 itself has. A build for one's own machine may ask for more.
+set(TINTA_ARCH "SSE2" CACHE STRING "Minimum x64 instruction set for MSVC Release builds (SSE2, SSE4.2, AVX, AVX2)")
+
 if(MSVC)
-    add_compile_options(/W4)
-    add_compile_options($<$<CONFIG:Release>:/O2>)
+    # No dynamic_cast/typeid anywhere in the tree; disabling RTTI strips
+    # type descriptors and COL tables from .rdata.
+    string(REGEX REPLACE "(^| )/GR( |$)" " " CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    # Per-file Release optimization is set below (/O1 /Ob1 for cold modules, /O2 /Ob3 for hot paths).
+    string(REGEX REPLACE "(^| )/O2( |$)" " " CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+    string(REGEX REPLACE "(^| )/Ob2( |$)" " " CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+    string(REGEX REPLACE "(^| )/Ob2( |$)" " " CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+    add_compile_options(
+        /W4
+        $<$<COMPILE_LANGUAGE:CXX>:/GR->
+        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:/Zc:inline>
+        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:/Zc:throwingNew>
+        $<$<CONFIG:Release>:/Gy>
+        $<$<CONFIG:Release>:/Gw>
+        $<$<CONFIG:Release>:/GF>
+        $<$<CONFIG:Release>:/Oi>
+        $<$<CONFIG:Release>:/fp:contract>
+    )
+    string(TOUPPER "${TINTA_ARCH}" _tinta_arch)
+    if(NOT CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64)$")
+        if(_tinta_arch STREQUAL "SSE4.2" AND MSVC_VERSION GREATER_EQUAL 1939)
+            # x86-64-v2, by request only: hardware ROUNDSS/ROUNDSD, POPCNT, and SSE4.2 vector ops
+            add_compile_options($<$<CONFIG:Release>:/arch:SSE4.2>)
+        elseif(_tinta_arch MATCHES "^(AVX|AVX2|AVX512)$")
+            add_compile_options($<$<CONFIG:Release>:/arch:${_tinta_arch}>)
+        endif()
+    endif()
+    add_link_options(
+        $<$<CONFIG:Release>:/INCREMENTAL:NO>
+        $<$<CONFIG:Release>:/OPT:REF>
+        $<$<CONFIG:Release>:/OPT:ICF=5>
+        $<$<CONFIG:Release>:/RELEASE>
+    )
     add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS)
     # Static CRT: the exe must run on clean Windows installs without the
     # VC++ redistributable (costs ~250 KB, keeps the single-file promise)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# MD4C markdown parser: fetched, then built here from a copy with one rule
+# MD4C markdown parser: fetched, then built here from a copy with two rules
 # changed (below). Its own CMakeLists is left out: no CMakeLists in the
 # subdirectory named means fetched and not added.
 include(FetchContent)
@@ -34,6 +72,7 @@ FetchContent_Declare(
     SOURCE_SUBDIR built-by-tinta
 )
 FetchContent_MakeAvailable(md4c)
+add_subdirectory(cmake/regex)
 
 # A closing $ may be followed by a letter, as pandoc reads it: $50\,\mu$m
 # closes after \mu (#314). md4c wanted a space or punctuation after it and
@@ -49,6 +88,22 @@ endif()
 string(REPLACE "${MD4C_CLOSER}"
     "if(tmp < line->end  &&  !ISUNICODEWHITESPACE(tmp)  &&  !ISUNICODEPUNCT(tmp)  &&  (ISDIGIT(tmp)  ||  off == line->beg  ||  ISUNICODEWHITESPACEBEFORE(off)))"
     MD4C_SOURCE "${MD4C_SOURCE}")
+# CJK-aware emphasis (#360). Keep md4c's normal pairing and
+# whitespace rules. Only ambiguous asterisk runs need the extra check.
+set(MD4C_MARKS "static int\nmd_collect_marks(")
+set(MD4C_EMPH_CLOSE "if(left_level > 0  &&  left_level >= right_level)")
+string(FIND "${MD4C_SOURCE}" "${MD4C_MARKS}" MD4C_MARKS_AT)
+string(FIND "${MD4C_SOURCE}" "${MD4C_EMPH_CLOSE}" MD4C_EMPH_AT)
+if(MD4C_MARKS_AT EQUAL -1 OR MD4C_EMPH_AT EQUAL -1)
+    message(FATAL_ERROR "md4c emphasis delimiter analysis changed")
+endif()
+string(REPLACE "${MD4C_MARKS}" "#include \"md4c_emphasis.h\"\n\n${MD4C_MARKS}"
+    MD4C_SOURCE "${MD4C_SOURCE}")
+set(MD4C_EMPH_EXTRA [=[if(ch == _T('*') && left_level && right_level && left_level != right_level &&
+                       tinta_cjk_boundary(ctx, line->beg, off, tmp, line->end))
+                        left_level = right_level = 2;]=])
+string(REPLACE "${MD4C_EMPH_CLOSE}" "${MD4C_EMPH_EXTRA}\n                    ${MD4C_EMPH_CLOSE}"
+    MD4C_SOURCE "${MD4C_SOURCE}")
 set(MD4C_COPY "${CMAKE_CURRENT_BINARY_DIR}/md4c-tinta/md4c.c")
 set(MD4C_WRITTEN "")
 if(EXISTS "${MD4C_COPY}")
@@ -57,11 +112,16 @@ endif()
 if(NOT MD4C_WRITTEN STREQUAL MD4C_SOURCE)
     file(WRITE "${MD4C_COPY}" "${MD4C_SOURCE}")
 endif()
-add_library(md4c STATIC "${MD4C_COPY}")
-target_include_directories(md4c PUBLIC "${md4c_SOURCE_DIR}/src")
+# entity.c is md4c's HTML5 table of named character references (&emsp;
+# &copy; &rarr; ...), which markdown.cpp decodes with (#352)
+add_library(md4c STATIC "${MD4C_COPY}" "${md4c_SOURCE_DIR}/src/entity.c")
+target_include_directories(md4c PRIVATE src PUBLIC "${md4c_SOURCE_DIR}/src")
 target_compile_definitions(md4c PRIVATE MD4C_USE_UTF8)
-# The warning level md4c builds itself at
-target_compile_options(md4c PRIVATE $<$<C_COMPILER_ID:MSVC>:/W3>)
+# The warning level md4c builds itself at, plus aggressive Release inlining
+target_compile_options(md4c PRIVATE
+    $<$<C_COMPILER_ID:MSVC>:/W3>
+    $<$<AND:$<C_COMPILER_ID:MSVC>,$<CONFIG:Release>>:/Ot>
+    $<$<AND:$<C_COMPILER_ID:MSVC>,$<CONFIG:Release>>:/Ob3>)
 
 # Scholar (docs/specs/scholar.md): every target that parses documents
 # through document.cpp needs these
@@ -101,11 +161,13 @@ set(SOURCES
     src/markdown.cpp src/footnotes.cpp
     ${THEME_SOURCES}
     src/settings.cpp
+    src/updates.cpp
     src/keymap.cpp
     src/config_dir.cpp
     src/signals.cpp
     src/tableedit.cpp
     src/d2d_init.cpp
+    src/gdi_frame1.cpp
     src/syntax.cpp
     src/syntax_extended.cpp
     src/utils.cpp
@@ -121,6 +183,7 @@ set(SOURCES
     src/context_menu.cpp
     src/input.cpp
     src/touch.cpp
+    src/touch_selection.cpp
     src/autoscroll.cpp
     src/editor.cpp
     src/mermaid.cpp
@@ -170,7 +233,44 @@ set(SOURCES
     src/source_style.cpp
     src/ui_paint.cpp
     src/zotero.cpp
+    src/command_line.cpp
 )
+
+if(MSVC)
+    # Optimize cold feature modules for minimal code size (/O1 /Ob1) to shrink
+    # the executable image, cold-start page faults, and I-cache footprint while
+    # keeping startup, parsing, CSS cascade, layout, rendering, and source
+    # editing hot paths at maximum speed (/O2 /Ot /Ob3).
+    set(COLD_SOURCES
+        src/csl_bundle.cpp src/bib.cpp src/cite.cpp src/json.cpp src/xml.cpp
+        src/csl_text.cpp src/csl_style.cpp src/csl_render.cpp src/csl_process.cpp
+        src/font_faces.cpp src/css_import.cpp
+        src/keymap.cpp src/config_dir.cpp src/signals.cpp
+        src/tableedit.cpp src/search.cpp src/search_input.cpp src/search_panel.cpp
+        src/image_loader.cpp src/file_utils.cpp src/overlays.cpp
+        src/frontmatter_ui.cpp src/sidepanels.cpp src/context_menu.cpp
+        src/input.cpp src/touch.cpp src/touch_selection.cpp src/autoscroll.cpp
+        src/mermaid.cpp src/mermaid_ext.cpp src/mermaid_seq.cpp src/mermaid_pie.cpp
+        src/mermaid_uml.cpp src/mermaid_git.cpp src/mermaid_gantt.cpp
+        src/mermaid_charts.cpp src/mermaid_narrative.cpp src/mermaid_grid.cpp
+        src/mermaid_charts2.cpp src/mermaid_block.cpp src/mermaid_c4.cpp
+        src/inline_style.cpp src/print.cpp src/inspector.cpp src/paper.cpp src/i18n.cpp
+        src/selection.cpp src/math_render.cpp src/math_parser.cpp src/math_macros.cpp
+        src/tabs.cpp src/export_html.cpp src/export_docx.cpp
+        src/annotations.cpp src/drafts.cpp src/editrail.cpp src/folding.cpp
+        src/pandoc.cpp src/plantuml.cpp src/plantuml_queue.cpp src/plantuml_app.cpp
+        src/wordcount.cpp
+        src/sheet_model.cpp src/sheet_doc.cpp src/sheet_render.cpp src/sheet_input.cpp
+        src/live_text.cpp src/live_draw.cpp src/live_menu.cpp src/live_editor.cpp
+        src/source_style.cpp src/zotero.cpp
+    )
+    set(HOT_SOURCES ${SOURCES})
+    list(REMOVE_ITEM HOT_SOURCES ${COLD_SOURCES})
+    set_source_files_properties(${COLD_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:/O1>;$<$<CONFIG:Release>:/Ob1>")
+    set_source_files_properties(${HOT_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:/O2>;$<$<CONFIG:Release>:/Ot>;$<$<CONFIG:Release>:/Ob3>")
+endif()
 
 set(HEADERS
     include/markdown.h
@@ -179,6 +279,7 @@ set(HEADERS
     include/settings.h
     include/keymap.h
     include/d2d_init.h
+    include/gdi_frame1.h
     include/syntax.h
     include/utils.h
     include/search.h
@@ -211,6 +312,7 @@ set(HEADERS
     include/sheet.h
     include/sheet_ui.h
     include/zotero.h
+    include/command_line.h
 )
 
 # Citation styles and locales Tinta ships (resources/csl, docs/specs/scholar.md):
@@ -219,6 +321,7 @@ set(HEADERS
 # generated csl_bundle.inc
 add_executable(csl_pack tools/csl_pack.cpp)
 target_link_libraries(csl_pack PRIVATE cabinet)
+target_compile_options(csl_pack PRIVATE $<$<AND:$<CXX_COMPILER_ID:MSVC>,$<CONFIG:Release>>:/O2>)
 set(CSL_BUNDLE apa chicago-author-date ieee nature
     china-national-standard-gb-t-7714-2015-numeric locales-en-US locales-zh-CN)
 # The ten built-in themes are CSS files (resources/themes). Their text is
@@ -279,6 +382,7 @@ include_directories("${CSL_DIR}")
 # Windows resource file (icon)
 set(RESOURCES
     resources/tinta.rc
+    "${CMAKE_CURRENT_BINARY_DIR}/cmake/regex/licenses.rc"
     ${CSL_RC}
 )
 
@@ -292,7 +396,7 @@ target_include_directories(tinta PRIVATE
 )
 
 target_link_libraries(tinta PRIVATE
-    md4c
+    md4c tinta_regex
     d2d1
     dwrite
     shell32
@@ -300,6 +404,7 @@ target_link_libraries(tinta PRIVATE
     urlmon
     ole32
     imm32
+    runtimeobject
     d3d11
     dwmapi
     dxgi
@@ -308,6 +413,30 @@ target_link_libraries(tinta PRIVATE
     winspool
     cabinet
 )
+
+if(MSVC)
+    # Keep DLLs not needed for the first software frame off the process loader's
+    # critical path. They demand-load on first use (dialogs, crashes, Zotero,
+    # CSL bundles, IME editing, shell actions, WIC/COM images, GPU warm-up).
+    target_link_libraries(tinta PRIVATE delayimp)
+    target_link_options(tinta PRIVATE
+        /DELAYLOAD:urlmon.dll /DELAYLOAD:winhttp.dll /DELAYLOAD:comdlg32.dll
+        /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:d2d1.dll /DELAYLOAD:dwrite.dll
+        /DELAYLOAD:dwmapi.dll /DELAYLOAD:dbghelp.dll /DELAYLOAD:ws2_32.dll
+        /DELAYLOAD:cabinet.dll /DELAYLOAD:shlwapi.dll /DELAYLOAD:imm32.dll
+        /DELAYLOAD:shell32.dll /DELAYLOAD:ole32.dll)
+    if(TINTA_LTO)
+        target_compile_options(tinta PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:/GL>)
+        string(TOUPPER "${TINTA_PGO}" _tinta_pgo)
+        if(_tinta_pgo STREQUAL "GEN")
+            target_link_options(tinta PRIVATE $<$<CONFIG:Release>:/LTCG:PGINSTRUMENT>)
+        elseif(_tinta_pgo STREQUAL "USE")
+            target_link_options(tinta PRIVATE $<$<CONFIG:Release>:/LTCG:PGOPTIMIZE>)
+        else()
+            target_link_options(tinta PRIVATE $<$<CONFIG:Release>:/LTCG>)
+        endif()
+    endif()
+endif()
 
 target_compile_definitions(tinta PRIVATE UNICODE _UNICODE
     TINTA_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
@@ -323,8 +452,17 @@ if(BUILD_TESTING)
     # window, including layout-dependent character sequences (#195).
     set(INPUT_TEST_SOURCES ${SOURCES})
     list(REMOVE_ITEM INPUT_TEST_SOURCES src/main_d2d.cpp)
-    add_executable(input_tests tests/input_tests.cpp tests/deleted_tab_tests.cpp tests/file_change_tests.cpp tests/pinned_tab_tests.cpp tests/reopen_closed_tab_tests.cpp tests/scholar_app_tests.cpp tests/paper_export_tests.cpp tests/citation_completion_tests.cpp tests/table_input_tests.cpp tests/docked_preview_tests.cpp tests/table_layout_tests.cpp tests/highlight_layout_tests.cpp tests/window_drag_tests.cpp tests/tab_drop_tests.cpp tests/tab_hover_card_tests.cpp tests/search_panel_tests.cpp tests/superscript_tests.cpp tests/sidepanel_tests.cpp tests/image_tests.cpp tests/search_input_tests.cpp tests/wrapped_cursor_tests.cpp tests/file_fragment_tests.cpp tests/editor_context_tests.cpp tests/editor_features_tests.cpp tests/ui_font_tests.cpp tests/monitor_text_tests.cpp tests/settings_layout_tests.cpp tests/ui_surfaces_tests.cpp tests/find_bar_tests.cpp tests/clipboard_keys_tests.cpp tests/open_mode_tests.cpp tests/reopen_tabs_tests.cpp tests/print_export_tests.cpp tests/scroll_sync_tests.cpp tests/notification_setting_tests.cpp tests/goto_line_tests.cpp tests/reading_position_tests.cpp tests/split_scrollbar_tests.cpp tests/touch_tests.cpp tests/autoscroll_tests.cpp tests/editor_drag_tests.cpp tests/byte_order_mark_tests.cpp tests/sheet_tests.cpp tests/live_tests.cpp tests/source_highlight_tests.cpp tests/math_markdown_tests.cpp tests/folding_tests.cpp tests/case_fold_tests.cpp tests/live_parts_tests.cpp tests/preview_unsaved_tests.cpp tests/review_note_tests.cpp tests/link_open_tests.cpp ${INPUT_TEST_SOURCES} ${CSL_RC})
+    add_executable(input_tests tests/input_tests.cpp tests/deleted_tab_tests.cpp tests/file_change_tests.cpp tests/pinned_tab_tests.cpp tests/reopen_closed_tab_tests.cpp tests/scholar_app_tests.cpp tests/paper_export_tests.cpp tests/citation_completion_tests.cpp tests/table_input_tests.cpp tests/docked_preview_tests.cpp tests/table_layout_tests.cpp tests/highlight_layout_tests.cpp tests/window_drag_tests.cpp tests/tab_drop_tests.cpp tests/tab_hover_card_tests.cpp tests/search_panel_tests.cpp tests/superscript_tests.cpp tests/sidepanel_tests.cpp tests/image_tests.cpp tests/search_input_tests.cpp tests/wrapped_cursor_tests.cpp tests/file_fragment_tests.cpp tests/editor_context_tests.cpp tests/editor_features_tests.cpp tests/ui_font_tests.cpp tests/monitor_text_tests.cpp tests/settings_layout_tests.cpp tests/ui_surfaces_tests.cpp tests/find_bar_tests.cpp tests/clipboard_keys_tests.cpp tests/open_mode_tests.cpp tests/reopen_tabs_tests.cpp tests/code_wrap_tests.cpp tests/html_table_tests.cpp tests/print_export_tests.cpp tests/scroll_sync_tests.cpp tests/notification_setting_tests.cpp tests/goto_line_tests.cpp tests/word_delete_tests.cpp tests/autoscroll_tests.cpp tests/tab_find_keys_tests.cpp tests/reading_position_tests.cpp tests/split_scrollbar_tests.cpp tests/touch_tests.cpp tests/editor_drag_tests.cpp tests/byte_order_mark_tests.cpp tests/sheet_tests.cpp tests/live_tests.cpp tests/source_highlight_tests.cpp tests/math_markdown_tests.cpp tests/folding_tests.cpp tests/case_fold_tests.cpp tests/live_parts_tests.cpp tests/preview_unsaved_tests.cpp tests/review_note_tests.cpp tests/link_open_tests.cpp tests/cold_start_tests.cpp tests/first_frame_tests.cpp tests/export_syntax_tests.cpp tests/char_ref_tests.cpp tests/reading_options_tests.cpp tests/text_layout_rest_tests.cpp ${INPUT_TEST_SOURCES} ${CSL_RC})
     add_dependencies(input_tests csl_bundle)
+    target_sources(input_tests PRIVATE tests/performance_tests.cpp)
+    if(MSVC)
+        set_source_files_properties(tests/performance_tests.cpp PROPERTIES
+            COMPILE_OPTIONS "$<$<CONFIG:Release>:/O2>")
+    endif()
+    add_test(NAME performance_regressions COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/performance-test-$<CONFIG>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_performance_tests.cmake)
     target_include_directories(input_tests PRIVATE include ${md4c_SOURCE_DIR}/src)
     target_link_libraries(input_tests PRIVATE $<TARGET_PROPERTY:tinta,LINK_LIBRARIES>)
     target_compile_definitions(input_tests PRIVATE $<TARGET_PROPERTY:tinta,COMPILE_DEFINITIONS>
@@ -394,6 +532,18 @@ if(BUILD_TESTING)
         -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reopen-tabs-test-$<CONFIG>
         -DTEST_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_reopen_tabs_tests.cmake)
+    # Long lines in code blocks (#324): they wrap at the block's edge
+    add_test(NAME code_wrap COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/code-wrap-test-$<CONFIG>
+        -DTEST_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_code_wrap_tests.cmake)
+    # Tables written in HTML (#325): rows and cells, joined cells, the page around them
+    add_test(NAME html_tables COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/html-table-test-$<CONFIG>
+        -DTEST_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_html_table_tests.cmake)
     add_test(NAME find_bar COMMAND ${CMAKE_COMMAND}
         -DTEST_BINARY=$<TARGET_FILE:input_tests>
         -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/find-bar-test-$<CONFIG>
@@ -546,6 +696,47 @@ if(BUILD_TESTING)
         -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/goto-line-test-$<CONFIG>
         -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/goto-line-276.md
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_goto_line_tests.cmake)
+    # Ctrl+Backspace and Ctrl+Delete take a word in the source (#330)
+    add_test(NAME word_delete COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/word-delete-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/word-delete-330.md
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_word_delete_tests.cmake)
+    add_test(NAME cold_start COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cold-start-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/cold-start-344
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_cold_start_tests.cmake)
+    add_test(NAME first_frame COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/first-frame-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/first-frame-345
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_first_frame_tests.cmake)
+    add_test(NAME export_syntax COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/export-syntax-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/export-syntax-341.md
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_export_syntax_tests.cmake)
+    add_test(NAME char_refs COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/char-ref-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/html-entities-352.md
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_char_ref_tests.cmake)
+    add_test(NAME reading_options COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reading-options-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/reading-options.md
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_reading_options_tests.cmake)
+    add_test(NAME text_layout_rest COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/text-layout-rest-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_text_layout_rest_tests.cmake)
+    add_test(NAME tab_find_keys COMMAND ${CMAKE_COMMAND}
+        -DTEST_BINARY=$<TARGET_FILE:input_tests>
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/tab-find-keys-test-$<CONFIG>
+        -DTEST_DOC=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/tab-find-keys
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_tab_find_keys_tests.cmake)
     add_test(NAME reading_position COMMAND ${CMAKE_COMMAND}
         -DTEST_BINARY=$<TARGET_FILE:input_tests>
         -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reading-position-test-$<CONFIG>
@@ -679,7 +870,7 @@ if(BUILD_TESTING)
     add_test(NAME blockquote_layout COMMAND blockquote_layout_tests)
 
     add_executable(theme_tests tests/theme_tests.cpp tests/theme_colour_tests.cpp tests/theme_css_tests.cpp
-        tests/page_style_tests.cpp tests/theme_chrome_tests.cpp ${INPUT_TEST_SOURCES})
+        tests/page_style_tests.cpp tests/theme_chrome_tests.cpp tests/font_names_tests.cpp ${INPUT_TEST_SOURCES})
     target_include_directories(theme_tests PRIVATE include ${md4c_SOURCE_DIR}/src)
     target_link_libraries(theme_tests PRIVATE $<TARGET_PROPERTY:tinta,LINK_LIBRARIES>)
     target_compile_definitions(theme_tests PRIVATE $<TARGET_PROPERTY:tinta,COMPILE_DEFINITIONS>
@@ -697,7 +888,7 @@ if(BUILD_TESTING)
         src/markdown.cpp src/footnotes.cpp ${THEME_SOURCES} src/config_dir.cpp
         src/plantuml.cpp src/plantuml_queue.cpp)
     target_include_directories(context_menu_tests PRIVATE include ${md4c_SOURCE_DIR}/src)
-    target_link_libraries(context_menu_tests PRIVATE md4c shell32 dwrite)
+    target_link_libraries(context_menu_tests PRIVATE md4c tinta_regex shell32 dwrite)
     target_compile_definitions(context_menu_tests PRIVATE UNICODE _UNICODE)
     add_test(NAME context_menu COMMAND context_menu_tests)
 
@@ -709,7 +900,7 @@ if(BUILD_TESTING)
         src/math_parser.cpp src/math_macros.cpp src/math_render.cpp src/markdown.cpp src/footnotes.cpp ${THEME_SOURCES} src/config_dir.cpp
         src/plantuml.cpp src/plantuml_queue.cpp)
     target_include_directories(math_layout_tests PRIVATE include src ${md4c_SOURCE_DIR}/src)
-    target_link_libraries(math_layout_tests PRIVATE md4c d2d1 dwrite windowscodecs shell32 ole32)
+    target_link_libraries(math_layout_tests PRIVATE md4c tinta_regex d2d1 dwrite windowscodecs shell32 ole32)
     target_compile_definitions(math_layout_tests PRIVATE UNICODE _UNICODE
         TINTA_MATH_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/math-compatibility.md")
     add_test(NAME math_layout COMMAND math_layout_tests)
@@ -736,7 +927,8 @@ if(BUILD_TESTING)
     target_compile_definitions(mermaid_tests PRIVATE
         TINTA_MERMAID_FRONT_MATTER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mermaid-front-matter-261.md"
         TINTA_MERMAID_C4_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mermaid-c4-labels.md"
-        TINTA_MERMAID_ASYMMETRIC_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mermaid-asymmetric-shape.md")
+        TINTA_MERMAID_ASYMMETRIC_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mermaid-asymmetric-shape.md"
+        TINTA_MERMAID_SUBGRAPH_DIRECTION_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/mermaid-subgraph-direction-326.md")
     add_test(NAME mermaid_parser COMMAND mermaid_tests)
 
     # Sheets: the JSON Canvas model, the .smd format and the layouts
@@ -836,7 +1028,7 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${md4c_SOURCE_DIR}/src
     )
-    target_link_libraries(document_tests PRIVATE md4c cabinet)
+    target_link_libraries(document_tests PRIVATE md4c tinta_regex cabinet)
     target_compile_definitions(document_tests PRIVATE
         TINTA_BOM_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/byte-order-mark.md"
         TINTA_BOM_FRONTMATTER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/byte-order-mark-frontmatter.md"
@@ -855,7 +1047,7 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${md4c_SOURCE_DIR}/src
     )
-    target_link_libraries(scholar_tests PRIVATE md4c cabinet)
+    target_link_libraries(scholar_tests PRIVATE md4c tinta_regex cabinet)
     target_compile_definitions(scholar_tests PRIVATE UNICODE _UNICODE
         TINTA_SCHOLAR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/scholar")
     add_test(NAME scholar COMMAND scholar_tests)
@@ -871,7 +1063,7 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${md4c_SOURCE_DIR}/src
     )
-    target_link_libraries(wordcount_tests PRIVATE md4c cabinet)
+    target_link_libraries(wordcount_tests PRIVATE md4c tinta_regex cabinet)
     target_compile_definitions(wordcount_tests PRIVATE UNICODE _UNICODE
         TINTA_COUNT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/word-count-240.md")
     add_test(NAME word_count COMMAND wordcount_tests)
@@ -888,7 +1080,7 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${md4c_SOURCE_DIR}/src
     )
-    target_link_libraries(inline_style_tests PRIVATE md4c d2d1 dwrite windowscodecs shell32)
+    target_link_libraries(inline_style_tests PRIVATE md4c tinta_regex d2d1 dwrite windowscodecs shell32)
     target_compile_definitions(inline_style_tests PRIVATE UNICODE _UNICODE)
     add_test(NAME inline_styles COMMAND inline_style_tests)
 

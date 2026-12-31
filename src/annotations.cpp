@@ -6,6 +6,7 @@
 #include "i18n.h"
 #include "signals.h"
 #include "input.h"
+#include "live_text.h"
 #include "render.h"
 #include "selection.h"
 #include "utils.h"
@@ -178,6 +179,7 @@ void sanitizeForComment(std::string& text) {
 }
 
 void writeSourceAndReload(App& app, HWND hwnd, const std::string& src) {
+    if (app.readOnly) return;
     if (app.currentFile.empty()) return;
     // The reading view holds the text as it was read, its lines ending in a
     // line feed whatever the file has. Written as held, a file with Windows
@@ -848,6 +850,7 @@ void annotationScrollTo(App& app, int index) {
 }
 
 void annotationOpenEditor(App& app, int index) {
+    if (app.readOnly) return;
     if (index < 0 || index >= (int)app.annotations.size()) return;
     app.annotEditorOpen = true;
     app.annotEditorIndex = index;
@@ -867,6 +870,7 @@ void annotationOpenEditor(App& app, int index) {
 }
 
 bool annotationBeginCreate(App& app) {
+    if (app.readOnly) return false;
     if (app.editMode || app.currentFile.empty() || !app.hasSelection ||
         app.selAnchor == app.selFocus) {
         return false;
@@ -1024,14 +1028,16 @@ bool annotationEditorKeyDown(App& app, HWND hwnd, WPARAM key, bool ctrl) {
                 caret++;
             }
             break;
+        // With Ctrl a word, as in Live and the find bar (#330)
         case VK_BACK:
             if (caret > 0) {
-                text.erase(caret - 1, 1);
-                caret--;
+                const size_t from = ctrl ? live::wordLeft(text, caret) : caret - 1;
+                text.erase(from, caret - from);
+                caret = from;
             }
             break;
         case VK_DELETE:
-            if (caret < text.size()) text.erase(caret, 1);
+            if (caret < text.size()) text.erase(caret, (ctrl ? live::wordRight(text, caret) : caret + 1) - caret);
             break;
         case VK_LEFT:
             if (caret > 0) caret--;
@@ -1065,7 +1071,8 @@ bool annotationEditorKeyDown(App& app, HWND hwnd, WPARAM key, bool ctrl) {
 
 bool annotationEditorChar(App& app, WPARAM ch) {
     if (!app.annotEditorOpen) return false;
-    if (ch == L'\r' || ch == L'\n' || (ch < 0x20 && ch != L'\t')) return true;
+    // 0x7F is what Windows makes of Ctrl+Backspace: a DEL nobody sees (#330)
+    if (ch == L'\r' || ch == L'\n' || (ch < 0x20 && ch != L'\t') || ch == 0x7F) return true;
     app.annotEditorCaret = std::min(app.annotEditorCaret, app.annotEditorText.size());
     app.annotEditorText.insert(app.annotEditorCaret, 1, (wchar_t)ch);
     app.annotEditorCaret++;
